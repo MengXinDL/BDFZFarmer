@@ -6,6 +6,11 @@ const props = defineProps<{
   plant: PlantState
   x: number
   y: number
+  /** 试验田内的额外位置偏移（世界单位） */
+  ox?: number
+  oz?: number
+  /** 试验田里的小株缩放 */
+  scale?: number
 }>()
 
 function parseHex(hex: string): [number, number, number] {
@@ -26,8 +31,8 @@ function mixHex(a: string, b: string, t: number): string {
   return `#${ch(ar, br)}${ch(ag, bg)}${ch(ab, bb)}`
 }
 
-const px = computed(() => props.x * 2)
-const pz = computed(() => props.y * 2)
+const px = computed(() => props.x * 2 + (props.ox ?? 0))
+const pz = computed(() => props.y * 2 + (props.oz ?? 0))
 const ph = computed(() => props.plant.phenotype)
 const growth = computed(() => props.plant.growth)
 
@@ -40,7 +45,9 @@ const stageScale = computed(() => {
 })
 
 /** 表型株高（heightScale 已含个体 heightBias，同批各株有高矮差）；基准放大到岛屿上足够醒目 */
-const totalScale = computed(() => 1.1 * (ph.value?.appearance.heightScale ?? 1) * stageScale.value)
+const totalScale = computed(
+  () => 1.1 * (ph.value?.appearance.heightScale ?? 1) * stageScale.value * (props.scale ?? 1),
+)
 
 /** 叶片颜色：健康翠绿 → 虫害枯黄 → 病害褐斑 */
 const leafColor = computed(() => {

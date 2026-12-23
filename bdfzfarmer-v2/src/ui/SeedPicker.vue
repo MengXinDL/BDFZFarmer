@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { useGameStore } from '@/stores/game'
 import { useUiStore } from '@/stores/ui'
 import { getSpecies } from '@/game/config/species'
+import { plotLabel } from '@/game/core/breed'
 import AppIcon from './AppIcon.vue'
 
 const game = useGameStore()
@@ -34,7 +35,10 @@ function purityText(lot: (typeof lots.value)[number]): string {
 function plant(lotId: string) {
   const p = picker.value
   if (!p) return
-  const res = game.plantSeed(p.x, p.y, lotId)
+  const res =
+    p.plotIndex !== undefined
+      ? game.plantInPlot(p.x, p.y, p.plotIndex, lotId)
+      : game.plantSeed(p.x, p.y, lotId)
   if (res.ok) ui.closeSeedPicker()
   else ui.toast(res.reason ?? '种不下去', 'warn')
 }
@@ -48,12 +52,23 @@ function close() {
   <div v-if="picker" class="mask" @click.self="close">
     <section class="seed-panel farm-panel" role="dialog" aria-label="选择种子">
       <div class="head">
-        <div class="title"><AppIcon name="seed" :size="20" /> 选一份种子 · ({{ picker.x }}, {{ picker.y }})</div>
+        <div class="title">
+          <AppIcon name="seed" :size="20" />
+          <template v-if="picker.plotIndex !== undefined">
+            选一份种子 · 试验田 {{ plotLabel(picker.plotIndex) }} 小区
+          </template>
+          <template v-else>选一份种子 · ({{ picker.x }}, {{ picker.y }})</template>
+        </div>
         <button class="close" type="button" aria-label="关闭选种" @click="close">
           <AppIcon name="close" :size="14" />
         </button>
       </div>
-      <p class="hint">每格种 1 粒；同一批种子长出来也会是各自独立的个体。</p>
+      <p class="hint">
+        <template v-if="picker.plotIndex !== undefined">
+          小区播 3 株（不足 3 粒按现有粒数）；试验田不产经费，只出数据与留种材料。
+        </template>
+        <template v-else>每格种 1 粒；同一批种子长出来也会是各自独立的个体。</template>
+      </p>
 
       <div v-if="lots.length" class="lot-list">
         <button

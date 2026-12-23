@@ -11,16 +11,23 @@ const ui = useUiStore()
 
 const tasks: { id: TaskId; name: string; desc: string; reward: string }[] = [
   { id: 'T1', name: '建站与第一株成熟', desc: '建 1 座试验站，并让 1 株作物长到成熟', reward: '知识 200' },
-  { id: 'T2', name: '第一次留种', desc: '育种台自交一株 → 新 SeedLot 入品系库（育种系统 M3 开放）', reward: '知识 200' },
-  { id: 'T3', name: '试验田与单株选择', desc: '建试验田 → 播自交后代 → 报表选最高产单株留种', reward: '经费 500' },
-  { id: 'T4', name: '组培与 DH', desc: '实验室配培养基 → 花药培养 → 加倍槽得纯系', reward: '知识 500' },
+  { id: 'T2', name: '试验田与单株选择', desc: '建试验田 → 小区播种 → 散点选株并留种', reward: '经费 500' },
+  { id: 'T3', name: '育种台与回交', desc: '自交 / 杂交 / 回交多代选育（待解锁）', reward: '知识 500' },
+  { id: 'T4', name: '组培与 DH', desc: '实验室配培养基 → 花药培养 → 加倍槽得纯系', reward: '知识 800' },
   { id: 'T5', name: '远缘杂交与多倍体', desc: '山羊草 × 野生一粒 → 加倍 → 野生二粒 → 小麦', reward: '经费 2000' },
   { id: 'T6', name: '诱变与检测', desc: '诱变台 → 电泳检测 → 转化间 / 气候室', reward: '经费 3000' },
   { id: 'T7', name: '转基因与回交转育 / 三系制种', desc: 'Bt 转化 → 回交转育；不育系 / 保持系 / 恢复系 → 制种小区', reward: '成就 + 全图鉴' },
 ]
 
-const t1 = computed(() => taskProgress(game.$state as GameState, 'T1'))
-const t1State = computed(() => game.tutorial.tasks.T1)
+const progressMap = computed(() => {
+  const out: Partial<Record<TaskId, ReturnType<typeof taskProgress>>> = {}
+  for (const t of tasks) out[t.id] = taskProgress(game.$state as GameState, t.id)
+  return out
+})
+
+function progressOf(id: TaskId) {
+  return progressMap.value[id] ?? null
+}
 
 function stateText(s: 'locked' | 'active' | 'done'): string {
   return s === 'active' ? '进行中' : s === 'done' ? '已完成' : '未解锁'
@@ -60,8 +67,8 @@ function claim(id: TaskId) {
           </span>
         </div>
         <p>{{ t.desc }}</p>
-        <div v-if="t.id === 'T1' && t1" class="task-steps">
-          <div v-for="(st, si) in t1.steps" :key="si" class="tstep" :class="{ done: st.done }">
+        <div v-if="progressOf(t.id)" class="task-steps">
+          <div v-for="(st, si) in progressOf(t.id)!.steps" :key="si" class="tstep" :class="{ done: st.done }">
             <span class="tstep-mark">
               <AppIcon :name="st.done ? 'check' : 'sprout'" :size="12" />
             </span>
@@ -72,21 +79,24 @@ function claim(id: TaskId) {
         <div class="task-foot-row">
           <div class="reward"><span>奖励</span>{{ t.reward }}</div>
           <button
-            v-if="t.id === 'T1' && t1State === 'active' && t1?.ready"
+            v-if="game.tutorial.tasks[t.id] === 'active' && progressOf(t.id)?.ready"
             class="farm-btn farm-btn--green claim-btn"
             type="button"
-            @click="claim('T1')"
+            @click="claim(t.id)"
           >
             领取奖励
           </button>
-          <span v-else-if="t.id === 'T1' && t1State === 'active'" class="claim-hint">
+          <span
+            v-else-if="game.tutorial.tasks[t.id] === 'active' && progressOf(t.id)"
+            class="claim-hint"
+          >
             完成目标后可结算
           </span>
         </div>
       </div>
     </div>
 
-    <div class="task-foot">T1 现已可完成并结算；T2~T7 随育种系统在后续里程碑开放。</div>
+    <div class="task-foot">T1、T2 现已可完成并结算；T3~T7 随后续里程碑开放。</div>
   </aside>
 </template>
 

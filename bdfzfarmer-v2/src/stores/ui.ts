@@ -43,7 +43,10 @@ export const useUiStore = defineStore('ui', {
     confirm: null as ConfirmState | null,
     // M2：单株卡（右侧/底部抽屉）与种植选种器
     plantCardId: null as string | null,
-    seedPicker: null as { x: number; y: number } | null,
+    seedPicker: null as { x: number; y: number; plotIndex?: number } | null,
+    // M3：育种台（选中单株）/ 试验田面板
+    breedPlantId: null as string | null,
+    trialPanel: null as CellPos | null,
     // 相机（非持久化视图状态）
     camX: 0,
     camZ: 0,
@@ -65,11 +68,15 @@ export const useUiStore = defineStore('ui', {
       this.selected = { x, y }
       this.plantCardId = null
       this.seedPicker = null
+      this.breedPlantId = null
+      this.trialPanel = null
       useGameStore().onCellSelected(x, y)
     },
     clearSelection() {
       this.selected = null
       this.plantCardId = null
+      this.breedPlantId = null
+      this.trialPanel = null
     },
     setHover(cell: CellPos | null) {
       if (cell === null && this.hovered === null) return
@@ -209,8 +216,26 @@ export const useUiStore = defineStore('ui', {
     openSeedPicker(x: number, y: number) {
       this.seedPicker = { x, y }
     },
+    openPlotPicker(x: number, y: number, plotIndex: number) {
+      this.seedPicker = { x, y, plotIndex }
+    },
     closeSeedPicker() {
       this.seedPicker = null
+    },
+
+    // ---------- M3：育种台 / 试验田面板 ----------
+    openBreed(plantId: string) {
+      this.breedPlantId = plantId
+      this.seedPicker = null
+    },
+    closeBreed() {
+      this.breedPlantId = null
+    },
+    openTrialPanel(x: number, y: number) {
+      this.trialPanel = { x, y }
+    },
+    closeTrialPanel() {
+      this.trialPanel = null
     },
 
     // ---------- 确认弹窗 ----------
@@ -237,6 +262,8 @@ export const useUiStore = defineStore('ui', {
       this.confirm = null
       this.plantCardId = null
       this.seedPicker = null
+      this.breedPlantId = null
+      this.trialPanel = null
       this.camX = 0
       this.camZ = 0
       this.zoom = 1

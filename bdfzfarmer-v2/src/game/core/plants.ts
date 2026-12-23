@@ -125,6 +125,7 @@ export function plantFromLot(state: GameState, x: number, y: number, lotId: stri
     fertilityProb: lot.fertilityProb ?? 1,
     individual: makeIndividual(state.worldSeed, id),
     generation: lot.generation,
+    backgroundRecovery: lot.backgroundRecovery,
     x,
     y,
     purity: lot.purity,
@@ -296,7 +297,7 @@ function applyGrowth(state: GameState, dtSec: number, summary: TickSummary): voi
       }
     }
     const sf = stageYieldFactor(plant.stage)
-    if (sf > 0) {
+    if (sf > 0 && !plant.inTrial) {
       const gain = ph.yieldPerSec * sf * dtSec
       if (gain > 0) {
         state.money += gain
@@ -367,7 +368,7 @@ export function knowledgePerSec(state: Pick<GameState, 'fields'>): number {
 export function moneyPerSec(state: Pick<GameState, 'plants'>): number {
   let rate = 0
   for (const p of Object.values(state.plants)) {
-    if (p.stage === 'dead' || !p.phenotype) continue
+    if (p.stage === 'dead' || !p.phenotype || p.inTrial) continue
     rate += p.phenotype.yieldPerSec * stageYieldFactor(p.stage)
   }
   return rate

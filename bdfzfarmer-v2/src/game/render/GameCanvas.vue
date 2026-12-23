@@ -14,6 +14,8 @@ import MentorNpc from './MentorNpc.vue'
 import GuideRing from './GuideRing.vue'
 import CropMesh from './CropMesh.vue'
 import StationMesh from './StationMesh.vue'
+import TrialMesh from './TrialMesh.vue'
+import { trialPlantOffset } from '@/game/core/breed'
 
 const game = useGameStore()
 const ui = useUiStore()
@@ -75,6 +77,26 @@ const ownedSelected = computed(() => {
           :y="f.y"
         />
         <StationMesh v-else-if="f.use === 'station'" :x="f.x" :y="f.y" :level="f.stationLevel ?? 1" />
+        <TrialMesh v-else-if="f.use === 'trial' && f.trial" :x="f.x" :y="f.y" :plots="f.trial.plots" />
+      </template>
+
+      <!-- M3：试验田小区作物 -->
+      <template v-for="f in game.ownedFields" :key="`trial-crops-${f.x},${f.y}`">
+        <template v-if="f.use === 'trial' && f.trial">
+          <template v-for="p in f.trial.plots" :key="`plot-${f.x},${f.y}-${p.index}`">
+            <template v-for="(pid, slot) in p.plantIds" :key="pid">
+              <CropMesh
+                v-if="game.plants[pid]"
+                :plant="game.plants[pid]!"
+                :x="f.x"
+                :y="f.y"
+                :ox="trialPlantOffset(p.index, f.trial.plots.length, slot).ox"
+                :oz="trialPlantOffset(p.index, f.trial.plots.length, slot).oz"
+                :scale="0.56"
+              />
+            </template>
+          </template>
+        </template>
       </template>
 
       <GhostTile

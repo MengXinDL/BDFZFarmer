@@ -10,6 +10,11 @@ import {
   stationUpgradeCost,
 } from '@/game/core/plants'
 import { fastForwardCost } from '@/game/core/time'
+import {
+  TRIAL_BUILD_COST,
+  trialPlotCount,
+  trialUpgradeCost,
+} from '@/game/core/breed'
 import { getSpecies } from '@/game/config/species'
 import { LAND_INFOS } from '@/game/config/landInfo'
 import type { ILandInfo } from '@/game/core/landTypes'
@@ -51,6 +56,16 @@ const stationBlock = computed(() => {
   if (!f || f.use !== 'empty') return ''
   if (Math.floor(game.money) < STATION_BUILD_COST) {
     return `经费不够，还差 ¥${STATION_BUILD_COST - Math.floor(game.money)}`
+  }
+  return ''
+})
+
+const trialBlock = computed(() => {
+  if (guided.value) return `先完成当前引导步骤：${game.guideDef.title}`
+  const f = field.value
+  if (!f || f.use !== 'empty') return ''
+  if (Math.floor(game.money) < TRIAL_BUILD_COST) {
+    return `经费不够，还差 ¥${TRIAL_BUILD_COST - Math.floor(game.money)}`
   }
   return ''
 })
@@ -103,6 +118,21 @@ const upgradeInfo = computed(() => {
   return { cost, disabled: false, reason: '' }
 })
 
+// ---------- 试验田 ----------
+const trialLevel = computed(() => field.value?.trial?.level ?? 1)
+const trialPlots = computed(() => field.value?.trial?.plots ?? [])
+const trialPlanted = computed(() => trialPlots.value.filter((p) => p.plantIds.length > 0).length)
+const trialUpgradeInfo = computed(() => {
+  const f = field.value
+  if (!f || f.use !== 'trial' || !f.trial) return { cost: 0, disabled: true, reason: '' }
+  const cost = trialUpgradeCost(f.trial.level)
+  if (guided.value) return { cost, disabled: true, reason: `先完成当前引导步骤：${game.guideDef.title}` }
+  if (Math.floor(game.money) < cost) {
+    return { cost, disabled: true, reason: `经费不够，还差 ¥${cost - Math.floor(game.money)}` }
+  }
+  return { cost, disabled: false, reason: '' }
+})
+
 // ---------- 待购虚影 ----------
 const buyBlockedReason = computed(() => {
   if (!ghost.value) return ''
@@ -143,6 +173,29 @@ function upgradeStation() {
 
 function openCard() {
   if (plant.value) ui.openPlantCard(plant.value.id)
+}
+
+function openBreed() {
+  if (plant.value) ui.openBreed(plant.value.id)
+}
+
+function buildTrial() {
+  const s = selected.value
+  if (!s) return
+  const res = game.buildTrial(s.x, s.y)
+  if (!res.ok) ui.toast(res.reason ?? '建不了试验田', 'warn')
+}
+
+function upgradeTrial() {
+  const s = selected.value
+  if (!s) return
+  const res = game.upgradeTrial(s.x, s.y)
+  if (!res.ok) ui.toast(res.reason ?? '升级失败', 'warn')
+}
+
+function openTrial() {
+  const s = selected.value
+  if (s) ui.openTrialPanel(s.x, s.y)
 }
 
 function fastForward() {
@@ -223,11 +276,21 @@ function colorHex(landType: number): string {
             class="farm-btn"
             type="button"
             :disabled="!!stationBlock"
-            :title="stationBlock || '产知识'"
+            :title="stationBlock || '建试验站（产知识）'"
             @click="buildStation"
           >
-            <span>建试验站</span>
+            <span>试验站</span>
             <span class="price">¥{{ STATION_BUILD_COST }}</span>
+          </button>
+          <button
+            class="farm-btn farm-btn--cream"
+            type="button"
+            :disabled="!!trialBlock"
+            :title="trialBlock || '建试验田（品比 / 单株选择 / 留种）'"
+            @click="buildTrial"
+          >
+            <span>试验田</span>
+            <span class="price">¥{{ TRIAL_BUILD_COST }}</span>
           </button>
         </div>
       </template>
@@ -251,7 +314,8 @@ function colorHex(landType: number): string {
             <span>产 ¥{{ plant.phenotype.yieldPerSec.toFixed(2) }}/秒</span>
           </div>
           <div v-if="plant.stage === 'mature'" class="line3">
-            已成熟 · 种子累积 {{ plant.seedAccum.toFixed(1) }} 粒
+            <template v-if="plant.seedHarvested">已成熟 · 已留过种（每株一次）</template>
+            <template v-else>已成熟 · 种子累积 {{ plant.seedAccum.toFixed(1) }} 粒 · 可留种/杂交</template>
           </div>
           <div v-else-if="ffInfo.reason" class="blocked">{{ ffInfo.reason }}</div>
           <div v-else class="line3">
@@ -261,6 +325,15 @@ function colorHex(landType: number): string {
         <div class="btns">
           <button class="farm-btn farm-btn--green" type="button" @click="openCard">
             <span>单株</span>
+          </button>
+          <button
+            v-if="plant.stage === 'mature'"
+            class="farm-btn"
+            type="button"
+            title="自交 / 杂交 / 回交"
+            @click="openBreed"
+          >
+            <span>育种</span>
           </button>
           <button
             v-if="ffInfo.visible"
@@ -273,6 +346,40 @@ function colorHex(landType: number): string {
             <span>{{ ffInfo.label }}</span>
           </button>
           <button class="farm-btn farm-btn--cream" type="button" @click="askRemove">铲除</button>
+        </div>
+      </template>
+
+      <!-- 试验田 -->
+      <template v-else-if="field.use === 'trial' && field.trial">
+        <div class="action-badge action-badge--green"><AppIcon name="sprout" :size="26" /></div>
+        <div class="info">
+          <div class="line1">
+            <span class="tag tag-crop">试验田 Lv{{ trialLevel }}</span>
+            <b class="coord">({{ field.x }}, {{ field.y }})</b>
+            <span class="purity is-near">小区 {{ trialPlanted }}/{{ trialPlots.length }}</span>
+          </div>
+          <div class="line2">
+            <span>小区 {{ trialPlots.length }} 个（Lv{{ trialLevel + 1 }} → {{ trialPlotCount(trialLevel + 1) }} 个）</span>
+            <span class="dot-sep">·</span>
+            <span>不产经费，只出数据与种子</span>
+          </div>
+          <div v-if="trialUpgradeInfo.reason" class="blocked">{{ trialUpgradeInfo.reason }}</div>
+          <div v-else class="line3">点「试验田」进小区面板：播种 / 看散点 / 单株留种</div>
+        </div>
+        <div class="btns">
+          <button class="farm-btn farm-btn--green" type="button" @click="openTrial">
+            <span>试验田</span>
+          </button>
+          <button
+            class="farm-btn"
+            type="button"
+            :disabled="trialUpgradeInfo.disabled"
+            :title="trialUpgradeInfo.reason"
+            @click="upgradeTrial"
+          >
+            <span>升级</span>
+            <span class="price">¥{{ trialUpgradeInfo.cost }}</span>
+          </button>
         </div>
       </template>
 
@@ -641,6 +748,22 @@ function colorHex(landType: number): string {
   .btns .farm-btn .price {
     font-size: 12px;
     padding: 2px 7px;
+  }
+}
+
+/* 320 等超窄屏：压缩按钮间距与字号，三按钮不溢出 */
+@media (max-width: 360px) {
+  .btns {
+    gap: 5px;
+  }
+  .btns .farm-btn {
+    padding: 0 5px;
+    font-size: 12.5px;
+    gap: 3px;
+  }
+  .btns .farm-btn .price {
+    padding: 2px 5px;
+    font-size: 11px;
   }
 }
 

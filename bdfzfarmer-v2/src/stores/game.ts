@@ -34,7 +34,19 @@ import {
   type PlantResult,
 } from '@/game/core/plants'
 import { getSpecies } from '@/game/config/species'
-import { TASK_REWARDS, taskProgress } from '@/game/core/tasks'
+import { NEXT_TASK, TASK_REWARDS, taskProgress } from '@/game/core/tasks'
+import {
+  backcrossPlantLots,
+  buildTrial as buildTrialCore,
+  crossPlantLots,
+  plantInPlot as plantInPlotCore,
+  selfPlantLot,
+  upgradeTrial as upgradeTrialCore,
+  type LotHarvestResult,
+  type PlotResult,
+  type TrialBuildResult,
+  plotLabel,
+} from '@/game/core/breed'
 import type { TaskId } from '@/game/core/state'
 import { useUiStore } from './ui'
 
@@ -312,10 +324,109 @@ export const useGameStore = defineStore('game', {
       const reward = TASK_REWARDS[id]
       if (reward) grantReward(this, reward)
       this.tutorial.tasks[id] = 'done'
+      const next = NEXT_TASK[id]
+      if (next && this.tutorial.tasks[next] === 'locked') this.tutorial.tasks[next] = 'active'
       const ui = useUiStore()
-      ui.toast(`任务 ${id} 已完成 · 奖励已结算`, 'success')
+      ui.toast(`任务 ${id} 已完成 · 奖励已结算${next ? ` · 已解锁 ${next}` : ''}`, 'success')
       this.persist()
       return { ok: true }
+    },
+
+    // ---------- M3：育种与试验田 ----------
+    selfHarvest(plantId: string): LotHarvestResult {
+      if (this.tutorial.mode === 'guided') {
+        return { ok: false, reason: '引导完成后才能留种' }
+      }
+      const res = selfPlantLot(this.$state as GameState, plantId)
+      if (res.ok) {
+        const ui = useUiStore()
+        const variants = res.lotIds?.length ?? 0
+        ui.toast(
+          `自交留种：收 ${res.seeds} 粒${variants > 1 ? ` · 分离出 ${variants} 种基因型批次` : ''}，已入品系库`,
+          'success',
+        )
+        this.persist()
+      }
+      return res
+    },
+
+    crossHarvest(motherId: string, fatherId: string): LotHarvestResult {
+      if (this.tutorial.mode === 'guided') {
+        return { ok: false, reason: '引导完成后才能杂交' }
+      }
+      const res = crossPlantLots(this.$state as GameState, motherId, fatherId)
+      if (res.ok) {
+        const ui = useUiStore()
+        const variants = res.lotIds?.length ?? 0
+        ui.toast(
+          `杂交成功：收 ${res.seeds} 粒 F1${variants > 1 ? ` · ${variants} 个基因型批次` : ''}，已入品系库`,
+          'success',
+        )
+        this.persist()
+      }
+      return res
+    },
+
+    backcrossHarvest(motherId: string, recurrentId: string): LotHarvestResult {
+      if (this.tutorial.mode === 'guided') {
+        return { ok: false, reason: '引导完成后才能回交' }
+      }
+      const res = backcrossPlantLots(this.$state as GameState, motherId, recurrentId)
+      if (res.ok) {
+        const ui = useUiStore()
+        const bg = res.lotIds?.length
+          ? this.lots[res.lotIds[0]!]?.backgroundRecovery
+          : undefined
+        ui.toast(
+          `回交成功：收 ${res.seeds} 粒${bg ? ` · 轮回亲本背景约 ${Math.round(bg * 100)}%` : ''}，已入品系库`,
+          'success',
+        )
+        this.persist()
+      }
+      return res
+    },
+
+    buildTrial(x: number, y: number): TrialBuildResult {
+      if (this.tutorial.mode === 'guided') {
+        return { ok: false, reason: `先完成当前引导步骤：${this.guideDef.title}` }
+      }
+      const res = buildTrialCore(this.$state as GameState, x, y)
+      if (res.ok) {
+        useUiStore().toast('试验田建好了 · 可在小区里播种做品比/单株选择', 'success')
+        this.persist()
+      }
+      return res
+    },
+
+    upgradeTrial(x: number, y: number): TrialBuildResult {
+      if (this.tutorial.mode === 'guided') {
+        return { ok: false, reason: `先完成当前引导步骤：${this.guideDef.title}` }
+      }
+      const res = upgradeTrialCore(this.$state as GameState, x, y)
+      if (res.ok) {
+        const level = this.fields[cellKey(x, y)]?.trial?.level ?? 2
+        useUiStore().toast(`试验田升到 Lv${level} · 小区数翻倍`, 'success')
+        this.persist()
+      }
+      return res
+    },
+
+    plantInPlot(x: number, y: number, plotIndex: number, lotId: string): PlotResult {
+      if (this.tutorial.mode === 'guided') {
+        return { ok: false, reason: `先完成当前引导步骤：${this.guideDef.title}` }
+      }
+      const res = plantInPlotCore(this.$state as GameState, x, y, plotIndex, lotId)
+      if (res.ok) {
+        const plot = this.fields[cellKey(x, y)]?.trial?.plots.find((p) => p.index === plotIndex)
+        const lot = this.lots[lotId]
+        const sp = lot ? getSpecies(lot.speciesId) : undefined
+        useUiStore().toast(
+          `${plot ? plotLabel(plotIndex) : ''} 小区播下 ${res.plantIds?.length ?? 0} 株${sp?.name ?? ''}`,
+          'success',
+        )
+        this.persist()
+      }
+      return res
     },
 
     // ---------- M2：时间推进 ----------

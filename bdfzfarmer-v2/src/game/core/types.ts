@@ -225,6 +225,16 @@ export interface PlantState {
   seedAccum: number
   /** 已累计产出的经费 */
   earned: number
+  /** 回交背景回收率 0~1（来自批次的轮回亲本背景占比） */
+  backgroundRecovery?: number
+  /** 是否种在试验田小区里（不产经费，只出数据与种子） */
+  inTrial?: boolean
+  /** 试验田内的小区序号 */
+  plotIndex?: number
+  /** 小区内第几株 */
+  slotInPlot?: number
+  /** 是否已收种/留种过（每株一次） */
+  seedHarvested?: boolean
   selected?: boolean
 }
 
@@ -240,6 +250,19 @@ export interface Outbreak {
 export interface OutbreakState {
   pest: Outbreak | null
   disease: Outbreak | null
+}
+
+/** 试验田小区（每小区播一个品系，多株并排） */
+export interface TrialPlot {
+  index: number
+  lotId?: string
+  plantIds: string[]
+}
+
+/** 试验田状态（挂在 FieldState.trial 上；4/8/16 小区随等级） */
+export interface TrialState {
+  level: number
+  plots: TrialPlot[]
 }
 
 export interface Environment {

@@ -12,6 +12,8 @@ import TaskPanel from '@/ui/TaskPanel.vue'
 import ConfirmDialog from '@/ui/ConfirmDialog.vue'
 import PlantCard from '@/ui/PlantCard.vue'
 import SeedPicker from '@/ui/SeedPicker.vue'
+import BreedingPanel from '@/ui/BreedingPanel.vue'
+import TrialPanel from '@/ui/TrialPanel.vue'
 import Toasts from '@/ui/Toasts.vue'
 
 const game = useGameStore()
@@ -29,6 +31,14 @@ function onKeydown(e: KeyboardEvent) {
     if (ui.introOpen) return
     if (ui.seedPicker) {
       ui.closeSeedPicker()
+      return
+    }
+    if (ui.breedPlantId) {
+      ui.closeBreed()
+      return
+    }
+    if (ui.trialPanel) {
+      ui.closeTrialPanel()
       return
     }
     if (ui.plantCardId) {
@@ -77,6 +87,8 @@ onBeforeUnmount(() => {
     <GuideBar />
     <ActionBar />
     <PlantCard />
+    <BreedingPanel />
+    <TrialPanel />
     <SeedPicker />
     <MentorDialogue />
     <Toasts />
