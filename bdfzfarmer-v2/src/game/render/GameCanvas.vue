@@ -16,6 +16,7 @@ import CropMesh from './CropMesh.vue'
 import StationMesh from './StationMesh.vue'
 import TrialMesh from './TrialMesh.vue'
 import { trialPlantOffset } from '@/game/core/breed'
+import { FIELD_HILL_LAYOUT } from '@/game/core/plants'
 
 const game = useGameStore()
 const ui = useUiStore()
@@ -70,12 +71,19 @@ const ownedSelected = computed(() => {
 
       <!-- M2：作物与试验站 -->
       <template v-for="f in game.ownedFields" :key="`obj-${f.x},${f.y}`">
-        <CropMesh
-          v-if="f.plantId && game.plants[f.plantId]"
-          :plant="game.plants[f.plantId]!"
-          :x="f.x"
-          :y="f.y"
-        />
+        <!-- 普通农田：一格 = 一片群体（3×3 穴，每穴代表 10 株 → 约 90 株/格） -->
+        <template v-if="f.plantId && game.plants[f.plantId]">
+          <CropMesh
+            v-for="(h, hi) in FIELD_HILL_LAYOUT"
+            :key="`hill-${f.x},${f.y}-${hi}`"
+            :plant="game.plants[f.plantId]!"
+            :x="f.x"
+            :y="f.y"
+            :ox="h.ox"
+            :oz="h.oz"
+            :scale="h.scale"
+          />
+        </template>
         <StationMesh v-else-if="f.use === 'station'" :x="f.x" :y="f.y" :level="f.stationLevel ?? 1" />
         <TrialMesh v-else-if="f.use === 'trial' && f.trial" :x="f.x" :y="f.y" :plots="f.trial.plots" />
       </template>

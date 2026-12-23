@@ -43,11 +43,17 @@ export function maturePlantCount(state: Pick<GameState, 'plants'>): number {
   return Object.values(state.plants).filter((p) => p.stage === 'mature').length
 }
 
-/** 从试验田单株留种（新批次 parents 指向试验田植株）的次数 */
-export function trialHarvestCount(state: Pick<GameState, 'lots' | 'plants'>): number {
+/** 从试验田单株留种（新批次 parents 指向试验田植株）的次数：主库批次 + 各试验田独立种子池批次 */
+export function trialHarvestCount(state: Pick<GameState, 'lots' | 'plants' | 'fields'>): number {
   let n = 0
   for (const lot of Object.values(state.lots)) {
     if (lot.parents?.some((pid) => state.plants[pid]?.inTrial)) n += 1
+  }
+  for (const f of Object.values(state.fields)) {
+    if (f.use !== 'trial' || !f.trial?.pool) continue
+    for (const entry of f.trial.pool) {
+      if (entry.parents?.some((pid) => state.plants[pid]?.inTrial)) n += 1
+    }
   }
   return n
 }

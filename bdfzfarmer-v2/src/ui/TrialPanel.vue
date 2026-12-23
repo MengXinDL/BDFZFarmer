@@ -130,6 +130,12 @@ function close() {
   ui.closeTrialPanel()
 }
 
+function openScene() {
+  const c = cell.value
+  if (!c) return
+  ui.openTrialScene(c.x, c.y)
+}
+
 function sow(plotIndex: number) {
   const f = field.value
   if (f) ui.openPlotPicker(f.x, f.y, plotIndex)
@@ -143,9 +149,12 @@ function sow(plotIndex: number) {
         <div class="title">
           <AppIcon name="sprout" :size="20" /> 试验田 Lv{{ level }} · ({{ field.x }}, {{ field.y }})
         </div>
-        <button class="close" type="button" aria-label="关闭试验田" @click="close">
-          <AppIcon name="close" :size="14" />
-        </button>
+        <div class="head-btns">
+          <button class="near-btn" type="button" @click="openScene">详细查看</button>
+          <button class="close" type="button" aria-label="关闭试验田" @click="close">
+            <AppIcon name="close" :size="14" />
+          </button>
+        </div>
       </div>
       <p class="sub">
         小区 {{ plantedCount }}/{{ trial.plots.length }} 已播 · 每小区 1 个品系 × 3 株 ·
@@ -247,6 +256,28 @@ function sow(plotIndex: number) {
 </template>
 
 <style scoped>
+.head-btns {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.near-btn {
+  min-height: 38px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 2px solid var(--green-700, #2c731b);
+  background: linear-gradient(180deg, #8ed957, #59b62f);
+  box-shadow: 0 3px 0 #2c731b;
+  color: #fff;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 900;
+  cursor: pointer;
+}
+.near-btn:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #2c731b;
+}
 .mask {
   position: fixed;
   inset: 0;

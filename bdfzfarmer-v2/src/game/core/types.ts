@@ -200,6 +200,16 @@ export interface SeedLot {
     | 'import'
   count: number
   mode: 'store' | 'sell'
+  /** 投产时命名的批次名（主库种子；未命名为 undefined） */
+  name?: string
+}
+
+/** 试验田独立种子池批次：不自动进主种子库，需「投入生产」命名后才进库 */
+export interface TrialPoolLot extends SeedLot {
+  /** 默认名（如 TH(1,0)-A1-01），投产时可沿用或另起名 */
+  defaultName: string
+  /** 来源小区序号 */
+  sourcePlot: number
 }
 
 export interface PlantState {
@@ -245,6 +255,9 @@ export interface Outbreak {
   startedDay: number
   untilDay: number
   pressure: number
+  /** 爆发起点地块（按曼哈顿距离向外扩散衰减）；旧存档缺省按全图同压处理 */
+  ox?: number
+  oy?: number
 }
 
 export interface OutbreakState {
@@ -263,6 +276,8 @@ export interface TrialPlot {
 export interface TrialState {
   level: number
   plots: TrialPlot[]
+  /** 本试验田独立的种子暂存池（留种只进这里，不进球库） */
+  pool?: TrialPoolLot[]
 }
 
 export interface Environment {

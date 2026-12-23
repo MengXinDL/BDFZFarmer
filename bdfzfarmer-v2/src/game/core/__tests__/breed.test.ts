@@ -11,7 +11,9 @@ import {
   backcrossPlantLots,
   buildTrial,
   crossPlantLots,
+  moveTrialPlant,
   plantInPlot,
+  promoteTrialLot,
   selfPlantLot,
   trialPlotCount,
   trialUpgradeCost,
@@ -265,12 +267,63 @@ describe('M3 试验田', () => {
     expect(s.money).toBe(before)
     expect(plants[0]!.growth).toBeGreaterThan(0)
 
-    // 成熟后单株留种
+    // 成熟后单株留种：试验田留种只进本试验田独立种子池，不进球库
+    const lotsBefore = Object.keys(s.lots).length
     const p0 = grow(s, plants[0]!.id, 2)
     const selfRes = selfPlantLot(s, p0.id)
     expect(selfRes.ok).toBe(true)
-    const newLot = s.lots[selfRes.lotIds![0]!]!
-    expect(newLot.parents).toContain(p0.id)
-    expect(newLot.origin).toBe('self')
+    const pool = s.fields['0,0']!.trial!.pool!
+    expect(pool).toHaveLength(1)
+    expect(Object.keys(s.lots)).toHaveLength(lotsBefore)
+    const entry = pool[0]!
+    expect(entry.id).toBe(selfRes.lotIds![0])
+    expect(entry.parents).toContain(p0.id)
+    expect(entry.origin).toBe('self')
+    expect(entry.defaultName).toBe('TH(0,0)-A1-01')
+
+    // 投入生产：默认名 → 主种子库；可选改名
+    const p1 = grow(s, plants[1]!.id, 2)
+    expect(selfPlantLot(s, p1.id).ok).toBe(true)
+    const entry2 = s.fields['0,0']!.trial!.pool![1]!
+    expect(entry2.defaultName).toBe('TH(0,0)-A1-02')
+    const prom1 = promoteTrialLot(s, 0, 0, entry2.id, '')
+    expect(prom1.ok).toBe(true)
+    expect(prom1.name).toBe('TH(0,0)-A1-02')
+    expect(s.lots[prom1.lotId!]!.name).toBe('TH(0,0)-A1-02')
+    expect(s.lots[prom1.lotId!]!.count).toBe(entry2.count)
+    expect(s.fields['0,0']!.trial!.pool!.map((e) => e.id)).not.toContain(entry2.id)
+
+    const prom2 = promoteTrialLot(s, 0, 0, entry.id, '  抗病早熟-1  ')
+    expect(prom2.ok).toBe(true)
+    expect(prom2.name).toBe('抗病早熟-1')
+    expect(s.lots[prom2.lotId!]!.name).toBe('抗病早熟-1')
+    expect(s.fields['0,0']!.trial!.pool).toHaveLength(0)
+    expect(promoteTrialLot(s, 0, 0, entry.id).ok).toBe(false)
+  })
+
+  it('试验田植株可拖动调整位置：同小区重排 / 跨小区交换，并同步 plotIndex 与株序', () => {
+    const s = fresh()
+    buildTrial(s, 0, 0)
+    const lot = addLot(s, { GL: [1, 1], COLOR: [1, 1] }, 10)
+    const r0 = plantInPlot(s, 0, 0, 0, lot.id)
+    const r1 = plantInPlot(s, 0, 0, 1, lot.id)
+    const ids0 = r0.plantIds!
+    const ids1 = r1.plantIds!
+    // 跨小区交换：0 区第 0 株 ↔ 1 区第 1 株
+    const mv = moveTrialPlant(s, 0, 0, ids0[0]!, 1, 1)
+    expect(mv.ok).toBe(true)
+    const p0 = s.fields['0,0']!.trial!.plots
+    expect(p0[0]!.plantIds[0]).toBe(ids1[1])
+    expect(p0[1]!.plantIds[1]).toBe(ids0[0])
+    expect(s.plants[ids0[0]!]!.plotIndex).toBe(1)
+    expect(s.plants[ids0[0]!]!.slotInPlot).toBe(1)
+    expect(s.plants[ids1[1]!]!.plotIndex).toBe(0)
+    expect(s.plants[ids1[1]!]!.slotInPlot).toBe(0)
+    // 同小区重排：把第 0 株移到第 2 位
+    const a = p0[0]!.plantIds[0]!
+    const b = p0[0]!.plantIds[1]!
+    expect(moveTrialPlant(s, 0, 0, a, 0, 2).ok).toBe(true)
+    expect(p0[0]!.plantIds[2]).toBe(a)
+    expect(p0[0]!.plantIds[0]).toBe(b)
   })
 })

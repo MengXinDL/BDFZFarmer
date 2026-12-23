@@ -17,7 +17,7 @@ import { makeIndividual } from './individual'
 import { computePlantPhenotype } from './plants'
 import { cellKey } from './state'
 import { STARTER_LOT_ID } from './lots'
-import type { Cytoplasm, Genotype, PlantState, SeedLot, TransgeneEvent, TrialPlot, TrialState } from './types'
+import type { Cytoplasm, Genotype, PlantState, SeedLot, TransgeneEvent, TrialPlot, TrialPoolLot, TrialState } from './types'
 import type { GameState } from './state'
 
 // ---------- 数值常量 ----------
@@ -124,6 +124,28 @@ function checkHarvestable(plant: PlantState, label = ''): string | null {
   return null
 }
 
+/** 找到植株所在的试验田（返回田块坐标/小区与它的独立种子池；不在试验田返回 null） */
+export function trialLocOfPlant(
+  state: Pick<GameState, 'fields'>,
+  plantId: string,
+): { x: number; y: number; plotIndex: number; pool: TrialPoolLot[] } | null {
+  for (const f of Object.values(state.fields)) {
+    if (f.use !== 'trial' || !f.trial) continue
+    for (const plot of f.trial.plots) {
+      if (plot.plantIds.includes(plantId)) {
+        if (!f.trial.pool) f.trial.pool = []
+        return { x: f.x, y: f.y, plotIndex: plot.index, pool: f.trial.pool }
+      }
+    }
+  }
+  return null
+}
+
+/** 试验田独立种子池的默认批次名：TH(1,0)-A1-01 */
+export function trialDefaultLotName(x: number, y: number, plotIndex: number, seq: number): string {
+  return `TH(${x},${y})-${plotLabel(plotIndex)}-${String(seq).padStart(2, '0')}`
+}
+
 function pushGroupedLots(
   state: GameState,
   groups: Map<string, { genotype: Genotype; count: number }>,
@@ -135,12 +157,44 @@ function pushGroupedLots(
     cytoplasm: Cytoplasm
     transgenes: TransgeneEvent[]
     backgroundRecovery?: number
+    /** 母本在试验田时：留种只进该试验田独立池，不进主库 */
+    trial?: { x: number; y: number; plotIndex: number; pool: TrialPoolLot[] } | null
   },
 ): { lotIds: string[]; seeds: number } {
   const lotIds: string[] = []
   let seeds = 0
   for (const { genotype, count } of groups.values()) {
     state.seq.lot += 1
+    if (meta.trial) {
+      const pool = meta.trial.pool
+      const pid = `tp-${state.seq.lot}`
+      const defaultName = trialDefaultLotName(
+        meta.trial.x,
+        meta.trial.y,
+        meta.trial.plotIndex,
+        pool.length + 1,
+      )
+      const entry: TrialPoolLot = {
+        id: pid,
+        speciesId: meta.speciesId,
+        genotype,
+        cytoplasm: meta.cytoplasm,
+        transgenes: meta.transgenes.map((t) => ({ ...t })),
+        generation: meta.generation,
+        parents: meta.parents,
+        backgroundRecovery: meta.backgroundRecovery,
+        purity: calcPurity(genotype),
+        origin: meta.origin,
+        count,
+        mode: 'store',
+        defaultName,
+        sourcePlot: meta.trial.plotIndex,
+      }
+      pool.push(entry)
+      lotIds.push(pid)
+      seeds += count
+      continue
+    }
     const id = `lot-${state.seq.lot}`
     const lot: SeedLot = {
       id,
@@ -184,6 +238,7 @@ export function selfPlantLot(state: GameState, plantId: string): LotHarvestResul
     if (hit) hit.count += 1
     else groups.set(k, { genotype: g, count: 1 })
   }
+  const trial = trialLocOfPlant(state, plant.id)
   const { lotIds } = pushGroupedLots(state, groups, {
     speciesId: plant.speciesId,
     generation: plant.generation + 1,
@@ -192,6 +247,7 @@ export function selfPlantLot(state: GameState, plantId: string): LotHarvestResul
     cytoplasm: plant.cytoplasm,
     transgenes: plant.transgenes,
     backgroundRecovery: plant.backgroundRecovery,
+    trial,
   })
   plant.seedHarvested = true
   plant.seedAccum = 0
@@ -245,6 +301,7 @@ function crossLots(
     kind === 'backcross'
       ? Math.min(1, 0.5 + 0.5 * (mother.backgroundRecovery ?? 0.5))
       : undefined
+  const trial = trialLocOfPlant(state, mother.id)
   const { lotIds } = pushGroupedLots(state, groups, {
     speciesId: mother.speciesId,
     generation: Math.max(mother.generation, father.generation) + 1,
@@ -253,6 +310,7 @@ function crossLots(
     cytoplasm: mother.cytoplasm,
     transgenes: mother.transgenes,
     backgroundRecovery,
+    trial,
   })
   mother.seedHarvested = true
   mother.seedAccum = 0
@@ -397,3 +455,113 @@ export function trialCounts(state: Pick<GameState, 'fields'>): { trials: number;
   return { trials, plantedPlots, maxLevel }
 }
 
+
+
+// ---------- 试验田独立种子池：投产 / 植株排位 ----------
+
+export interface PromoteResult {
+  ok: boolean
+  reason?: string
+  lotId?: string
+  name?: string
+}
+
+/**
+ * 将试验田种子池中的一批种子「投入生产」：
+ * 可选改名（留空或沿用默认名），复制为新批次进入主种子库并从池中移除。
+ */
+export function promoteTrialLot(
+  state: GameState,
+  x: number,
+  y: number,
+  poolId: string,
+  customName?: string,
+): PromoteResult {
+  const field = state.fields[cellKey(x, y)]
+  if (!field || field.use !== 'trial' || !field.trial) return { ok: false, reason: '这里没有试验田' }
+  const pool = field.trial.pool
+  if (!pool || !pool.length) return { ok: false, reason: '本试验田的种子池是空的' }
+  const idx = pool.findIndex((p) => p.id === poolId)
+  if (idx < 0) return { ok: false, reason: '找不到这批种子' }
+  const entry = pool[idx]!
+  const name = (customName ?? '').trim() || entry.defaultName
+  if (name.length > 24) return { ok: false, reason: '名称最多 24 个字' }
+  state.seq.lot += 1
+  const lotId = `lot-${state.seq.lot}`
+  const { defaultName: _dn, sourcePlot: _sp, ...rest } = entry
+  const lot: SeedLot = { ...rest, id: lotId, count: entry.count, mode: 'store', name }
+  state.lots[lotId] = lot
+  pool.splice(idx, 1)
+  return { ok: true, lotId, name }
+}
+
+export interface MovePlantResult {
+  ok: boolean
+  reason?: string
+}
+
+/**
+ * 调整试验田里植株的位置：拖到同小区另一株位（重排）或别的小区株位（空位则移入，有株则交换）。
+ * 不改变小区归属品系之外的基因型，只更新 plotIndex / slotInPlot 与 plantIds 顺序。
+ */
+export function moveTrialPlant(
+  state: GameState,
+  x: number,
+  y: number,
+  plantId: string,
+  toPlotIndex: number,
+  toSlot: number,
+): MovePlantResult {
+  const field = state.fields[cellKey(x, y)]
+  if (!field || field.use !== 'trial' || !field.trial) return { ok: false, reason: '这里没有试验田' }
+  const trial = field.trial
+  const plant = state.plants[plantId]
+  if (!plant) return { ok: false, reason: '找不到这株植株' }
+  let fromPlot: TrialPlot | undefined
+  let fromSlot = -1
+  for (const plot of trial.plots) {
+    const i = plot.plantIds.indexOf(plantId)
+    if (i >= 0) {
+      fromPlot = plot
+      fromSlot = i
+      break
+    }
+  }
+  if (!fromPlot) return { ok: false, reason: '这株不在本试验田里' }
+  const target = trial.plots.find((p) => p.index === toPlotIndex)
+  if (!target) return { ok: false, reason: '没有这个小区' }
+  const slot = Math.max(0, Math.min(TRIAL_PLANTS_PER_PLOT - 1, toSlot))
+  if (fromPlot.index === target.index && fromSlot === Math.min(slot, fromPlot.plantIds.length - 1)) {
+    return { ok: true }
+  }
+  if (fromPlot.index === target.index) {
+    const arr = [...fromPlot.plantIds]
+    const [moved] = arr.splice(fromSlot, 1)
+    if (!moved) return { ok: false, reason: '植株位置异常' }
+    const at = Math.min(slot, arr.length)
+    arr.splice(at, 0, moved)
+    fromPlot.plantIds = arr
+  } else {
+    const occupant = target.plantIds[slot]
+    if (occupant) {
+      fromPlot.plantIds[fromSlot] = occupant
+      target.plantIds[slot] = plantId
+    } else {
+      fromPlot.plantIds.splice(fromSlot, 1)
+      const at = Math.min(slot, target.plantIds.length)
+      target.plantIds.splice(at, 0, plantId)
+      if (!target.lotId) target.lotId = plant.lotId
+    }
+    if (fromPlot.plantIds.length === 0) delete fromPlot.lotId
+  }
+  for (const plot of [fromPlot, target]) {
+    plot.plantIds.forEach((id, i) => {
+      const p = state.plants[id]
+      if (p) {
+        p.plotIndex = plot.index
+        p.slotInPlot = i
+      }
+    })
+  }
+  return { ok: true }
+}

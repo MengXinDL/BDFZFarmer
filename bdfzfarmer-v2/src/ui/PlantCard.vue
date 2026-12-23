@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { useGameStore } from '@/stores/game'
 import { useUiStore } from '@/stores/ui'
 import { getSpecies } from '@/game/config/species'
-import { remainingGrowthDays } from '@/game/core/plants'
+import { FIELD_POP_PER_CELL, remainingGrowthDays } from '@/game/core/plants'
 import AppIcon from './AppIcon.vue'
 
 const game = useGameStore()
@@ -72,6 +72,8 @@ const tags = computed(() => {
       <div><em>产种</em><b>{{ ph.seedPerSec.toFixed(2) }} 粒/秒</b></div>
       <div><em>环境系数</em><b>×{{ ph.envFactor.combined.toFixed(2) }}</b></div>
       <div><em>已产经费</em><b>¥{{ plant.earned.toFixed(1) }}</b></div>
+      <div><em>群体</em><b>{{ plant.inTrial ? '试验小区 1 品系' : `约 ${FIELD_POP_PER_CELL} 株/格` }}</b></div>
+      <div><em>受损株</em><b>约 {{ Math.round((ph.pestDamage + ph.diseaseDamage) * (plant.inTrial ? 3 : FIELD_POP_PER_CELL)) }} 株</b></div>
     </div>
 
     <div class="pc-sec">

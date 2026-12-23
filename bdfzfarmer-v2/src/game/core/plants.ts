@@ -29,6 +29,29 @@ export function stationKnowledgePerSec(level: number): number {
   return 0.08 * Math.pow(2.8, level - 1)
 }
 
+// ---------- 普通农田群体（每格一小片田） ----------
+
+/** 每格显示 3×3 穴；每显示一株代表 10 株真实作物 → 每格约 90 株 */
+export const FIELD_HILL_GRID = 3
+export const FIELD_PLANTS_PER_HILL = 10
+export const FIELD_HILLS = FIELD_HILL_GRID * FIELD_HILL_GRID
+export const FIELD_POP_PER_CELL = FIELD_HILLS * FIELD_PLANTS_PER_HILL
+
+/** 3×3 穴在田格内的偏移与缩放（渲染用；让每格看起来是一片田而不是一株） */
+export const FIELD_HILL_LAYOUT: ReadonlyArray<{ ox: number; oz: number; scale: number }> = (() => {
+  const out: Array<{ ox: number; oz: number; scale: number }> = []
+  const coords = [-0.27, 0, 0.27]
+  const scales = [0.52, 0.46, 0.5, 0.47, 0.54, 0.48, 0.5, 0.45, 0.51]
+  let k = 0
+  for (const oz of coords) {
+    for (const ox of coords) {
+      out.push({ ox, oz, scale: scales[k % scales.length]! })
+      k += 1
+    }
+  }
+  return out
+})()
+
 // ---------- 环境与表型 ----------
 
 export function currentOutbreaks(
@@ -42,15 +65,35 @@ export function currentOutbreaks(
   }
 }
 
+/** 按距爆发原点的曼哈顿距离衰减（原地 100%，邻格 60%，2 格 32%，3 格 16%，更远 4%） */
+const SPREAD_FALLOFF = [1, 0.6, 0.32, 0.16] as const
+
+/**
+ * 某格受到的病虫害压力：爆发从原点株/地块向相邻地块逐格扩散衰减。
+ * 旧存档没有 origin 时沿用全图同压。
+ */
+export function outbreakPressureAt(
+  state: Pick<GameState, 'outbreak' | 'gameTimeDays'>,
+  x: number,
+  y: number,
+  kind: 'pest' | 'disease',
+): number {
+  const o = currentOutbreaks(state)[kind]
+  if (!o) return 0
+  if (o.ox === undefined || o.oy === undefined) return o.pressure
+  const d = Math.abs(x - o.ox) + Math.abs(y - o.oy)
+  const f = d < SPREAD_FALLOFF.length ? SPREAD_FALLOFF[d]! : 0.04
+  return o.pressure * f
+}
+
 export function computePlantPhenotype(state: GameState, plant: PlantState): Phenotype {
   const species = getSpecies(plant.speciesId)
   const field = state.fields[cellKey(plant.x, plant.y)]
-  const { pest, disease } = currentOutbreaks(state)
   const env: Environment = {
     temp: field?.temp ?? 1.4,
     moist: field?.moist ?? 0.5,
-    pestPressure: pest?.pressure ?? 0,
-    diseasePressure: disease?.pressure ?? 0,
+    pestPressure: outbreakPressureAt(state, plant.x, plant.y, 'pest'),
+    diseasePressure: outbreakPressureAt(state, plant.x, plant.y, 'disease'),
   }
   const lot = state.lots?.[plant.lotId]
   const isF1 = lot?.origin === 'cross' && lot.generation === 1
@@ -264,16 +307,26 @@ function crossDay(state: GameState, day: number, summary: TickSummary): void {
     summary.ended.push('disease')
   }
   const rng = rngFor(state.worldSeed, 'outbreak', day)
+  // 爆发起点：随机落在某块已种作物的田格上（有虫/病源才会向外扩散）
+  const cropCells = Object.values(state.fields)
+    .filter((f) => f.unlocked && f.use === 'crop' && !!f.plantId)
+    .sort((a, b) => a.y - b.y || a.x - b.x)
+  const pickOrigin = (kind: 'pest' | 'disease'): { ox?: number; oy?: number } => {
+    if (!cropCells.length) return {}
+    const r = rngFor(state.worldSeed, 'outbreak-origin', day, kind)()
+    const c = cropCells[Math.min(cropCells.length - 1, Math.floor(r * cropCells.length))]!
+    return { ox: c.x, oy: c.y }
+  }
   let changed = false
   if (!o.pest && rng() < 0.16) {
     const pressure = 0.45 + rng() * 0.4
-    o.pest = { startedDay: day, untilDay: day + 1, pressure }
+    o.pest = { startedDay: day, untilDay: day + 1, pressure, ...pickOrigin('pest') }
     summary.events.push({ kind: 'pest', pressure, untilDay: day + 1 })
     changed = true
   }
   if (!o.disease && rng() < 0.13) {
     const pressure = 0.4 + rng() * 0.4
-    o.disease = { startedDay: day, untilDay: day + 1, pressure }
+    o.disease = { startedDay: day, untilDay: day + 1, pressure, ...pickOrigin('disease') }
     summary.events.push({ kind: 'disease', pressure, untilDay: day + 1 })
     changed = true
   }

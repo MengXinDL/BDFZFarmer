@@ -8,7 +8,16 @@ import { useGameStore } from '@/stores/game'
 import { useUiStore } from '@/stores/ui'
 import { cellInfo, cellKey } from '@/game/core/state'
 import { getSpecies } from '@/game/config/species'
-import { remainingGrowthDays, stageYieldFactor, stationKnowledgePerSec, stationUpgradeCost } from '@/game/core/plants'
+import {
+  FIELD_HILL_GRID,
+  FIELD_PLANTS_PER_HILL,
+  FIELD_POP_PER_CELL,
+  outbreakPressureAt,
+  remainingGrowthDays,
+  stageYieldFactor,
+  stationKnowledgePerSec,
+  stationUpgradeCost,
+} from '@/game/core/plants'
 import { trialUpgradeCost } from '@/game/core/breed'
 import { LAND_INFOS } from '@/game/config/landInfo'
 import type { ILandInfo } from '@/game/core/landTypes'
@@ -55,7 +64,8 @@ const blocked = computed(
     !!ui.seedPicker ||
     !!ui.breedPlantId ||
     ui.breedHub ||
-    !!ui.trialPanel,
+    !!ui.trialPanel ||
+    !!ui.trialScene,
 )
 const field = computed(() => (sel.value ? game.fields[cellKey(sel.value.x, sel.value.y)] : undefined))
 const info = computed(() => (sel.value ? cellInfo(game, sel.value.x, sel.value.y) : null))
@@ -71,6 +81,15 @@ const plant = computed(() => {
 })
 const species = computed(() => (plant.value ? getSpecies(plant.value.speciesId) : undefined))
 const ph = computed(() => plant.value?.phenotype)
+// 本格病虫害压力（按爆发原点距离衰减，体现田间扩散）
+const pestPressurePct = computed(() => {
+  const f = field.value
+  return f ? Math.round(outbreakPressureAt(game, f.x, f.y, 'pest') * 100) : 0
+})
+const diseasePressurePct = computed(() => {
+  const f = field.value
+  return f ? Math.round(outbreakPressureAt(game, f.x, f.y, 'disease') * 100) : 0
+})
 const purityTone = computed(() => {
   const p = plant.value?.purity ?? 0
   return p >= 100 ? 'is-pure' : p >= 80 ? 'is-near' : 'is-mix'
@@ -229,6 +248,7 @@ function fmtDays(sec: number): string {
       <div v-if="folds.crop" id="fold-crop" class="fold-body">
         <div class="kvs">
           <div><em>品种</em><b>{{ species.name }} · #{{ plant.id }}</b></div>
+          <div><em>群体</em><b>约 {{ FIELD_POP_PER_CELL }} 株（{{ FIELD_HILL_GRID }}×{{ FIELD_HILL_GRID }} 穴 ×{{ FIELD_PLANTS_PER_HILL }} 株）</b></div>
           <div>
             <em>纯度</em>
             <b><span class="purity" :class="purityTone">{{ ph.purity }}% · {{ purityLabel }}</span></b>
@@ -248,6 +268,8 @@ function fmtDays(sec: number): string {
           </div>
           <div><em>杂种优势</em><b>+{{ (ph.heterosisPct ?? 0).toFixed(0) }}%</b></div>
           <div><em>进程</em><b>{{ remainText }}</b></div>
+          <div><em>本格虫害压力</em><b>{{ pestPressurePct }}%{{ pestPressurePct > 0 ? `（约 ${Math.round((pestPressurePct / 100) * FIELD_POP_PER_CELL)} 株受害）` : '' }}</b></div>
+          <div><em>本格病害压力</em><b>{{ diseasePressurePct }}%{{ diseasePressurePct > 0 ? `（约 ${Math.round((diseasePressurePct / 100) * FIELD_POP_PER_CELL)} 株受害）` : '' }}</b></div>
         </div>
 
         <div class="fold-sub">

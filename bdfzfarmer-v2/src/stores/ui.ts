@@ -48,6 +48,8 @@ export const useUiStore = defineStore('ui', {
     plantCardReturn: null as { kind: 'trial'; x: number; y: number; pickedId?: string } | null,
     /** 试验田面板里当前选中的单株（放到 store 里，供单株卡关闭返回时恢复） */
     trialPickedId: null as string | null,
+    /** 试验田近景子场景（相机平滑推进详细查看）的田块坐标 */
+    trialScene: null as CellPos | null,
     // M3：育种台（选中单株）/ 试验田面板；breedHub = 从 HUD 打开的育种总览
     breedPlantId: null as string | null,
     breedHub: false,
@@ -78,6 +80,7 @@ export const useUiStore = defineStore('ui', {
       this.breedHub = false
       this.trialPanel = null
       this.trialPickedId = null
+      this.trialScene = null
       useGameStore().onCellSelected(x, y)
     },
     clearSelection() {
@@ -88,6 +91,7 @@ export const useUiStore = defineStore('ui', {
       this.breedHub = false
       this.trialPanel = null
       this.trialPickedId = null
+      this.trialScene = null
     },
     setHover(cell: CellPos | null) {
       if (cell === null && this.hovered === null) return
@@ -273,11 +277,26 @@ export const useUiStore = defineStore('ui', {
       this.plantCardId = null
       this.plantCardReturn = null
       this.trialPickedId = null
+      this.trialScene = null
       this.trialPanel = { x, y }
     },
     closeTrialPanel() {
       this.trialPanel = null
       this.trialPickedId = null
+    },
+    /** 进入试验田近景详细查看（相机推进子场景） */
+    openTrialScene(x: number, y: number) {
+      this.breedPlantId = null
+      this.breedHub = false
+      this.plantCardId = null
+      this.plantCardReturn = null
+      this.trialPanel = null
+      this.trialPickedId = null
+      this.seedPicker = null
+      this.trialScene = { x, y }
+    },
+    closeTrialScene() {
+      this.trialScene = null
     },
 
     // ---------- 确认弹窗 ----------
@@ -309,6 +328,7 @@ export const useUiStore = defineStore('ui', {
       this.breedHub = false
       this.trialPanel = null
       this.trialPickedId = null
+      this.trialScene = null
       this.camX = 0
       this.camZ = 0
       this.zoom = 1

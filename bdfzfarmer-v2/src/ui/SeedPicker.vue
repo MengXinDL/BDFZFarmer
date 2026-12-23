@@ -67,7 +67,7 @@ function close() {
         <template v-if="picker.plotIndex !== undefined">
           小区播 3 株（不足 3 粒按现有粒数）；试验田不产经费，只出数据与留种材料。
         </template>
-        <template v-else>每格种 1 粒；同一批种子长出来也会是各自独立的个体。</template>
+        <template v-else>每格播 1 粒成一片田（3×3 穴 × 每穴 10 株 ≈ 90 株）；同批各株有独立个体差异。</template>
       </p>
 
       <div v-if="lots.length" class="lot-list">
@@ -82,7 +82,8 @@ function close() {
           <span class="lot-ico"><AppIcon name="seed" :size="24" /></span>
           <span class="lot-main">
             <span class="lot-line1">
-              <b>{{ getSpecies(lot.speciesId).name }}</b>
+              <b>{{ lot.name || getSpecies(lot.speciesId).name }}</b>
+              <span v-if="lot.name" class="lot-sp">{{ getSpecies(lot.speciesId).name }}</span>
               <i class="purity" :class="purityTone(lot.purity)">纯度 {{ lot.purity }}%</i>
               <span v-if="lot.purity >= 100" class="pure-tag">纯系</span>
             </span>
@@ -216,6 +217,14 @@ function close() {
   font-weight: 600;
   color: var(--ink-soft);
   line-height: 1.4;
+}
+.lot-sp {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #f1e7cf;
+  color: var(--ink-soft);
 }
 .purity {
   font-style: normal;

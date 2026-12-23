@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import { createInitialState, grantReward, makeField } from '@/game/core/state'
 import {
+  FIELD_HILL_LAYOUT,
+  FIELD_HILLS,
+  FIELD_PLANTS_PER_HILL,
+  FIELD_POP_PER_CELL,
   STATION_BUILD_COST,
   advanceGame,
   buildStation,
+  computePlantPhenotype,
   fastForwardPlant,
+  outbreakPressureAt,
   plantFromLot,
   remainingGrowthDays,
   removePlantFromField,
@@ -219,5 +225,47 @@ describe('M2 快进与病虫害事件', () => {
       }
     }
     expect(sawEvent).toBe(true)
+  })
+})
+
+describe('普通农田群体与病虫害扩散（v0.18）', () => {
+  it('每格显示 3×3 穴，每显示一株代表 10 株 → 每格约 90 株', () => {
+    expect(FIELD_HILLS).toBe(9)
+    expect(FIELD_PLANTS_PER_HILL).toBe(10)
+    expect(FIELD_POP_PER_CELL).toBe(90)
+    expect(FIELD_HILL_LAYOUT).toHaveLength(9)
+    // 穴位互不重叠且分布在格内
+    const set = new Set(FIELD_HILL_LAYOUT.map((h) => `${h.ox.toFixed(2)},${h.oz.toFixed(2)}`))
+    expect(set.size).toBe(9)
+    expect(FIELD_HILL_LAYOUT.every((h) => Math.abs(h.ox) < 0.45 && Math.abs(h.oz) < 0.45)).toBe(true)
+  })
+
+  it('病虫害从爆发原点向四邻地块逐格衰减（扩散），并按本格压力影响表型', () => {
+    const s = fresh(3)
+    s.fields['0,0'] = makeField(s.worldSeed, 0, 0)
+    s.fields['1,0'] = makeField(s.worldSeed, 1, 0)
+    s.fields['3,0'] = makeField(s.worldSeed, 3, 0)
+    const a = s.plants[plantFromLot(s, 0, 0, 'lot-0').plantId!]!
+    const b = s.plants[plantFromLot(s, 1, 0, 'lot-0').plantId!]!
+    const far = s.plants[plantFromLot(s, 3, 0, 'lot-0').plantId!]!
+    // 无爆发时压力 0
+    expect(outbreakPressureAt(s, 0, 0, 'pest')).toBe(0)
+    // 原点在 (0,0)，压力 1：原地 1、邻格 0.6、3 格远 0.16
+    s.outbreak.pest = { startedDay: s.gameTimeDays, untilDay: s.gameTimeDays + 1, pressure: 1, ox: 0, oy: 0 }
+    expect(outbreakPressureAt(s, 0, 0, 'pest')).toBeCloseTo(1, 6)
+    expect(outbreakPressureAt(s, 1, 0, 'pest')).toBeCloseTo(0.6, 6)
+    expect(outbreakPressureAt(s, 3, 0, 'pest')).toBeCloseTo(0.16, 6)
+    expect(outbreakPressureAt(s, 0, 0, 'disease')).toBe(0)
+    // 表型按本格压力算：原地虫害损失 > 邻格 > 远格
+    a.phenotype = computePlantPhenotype(s, a)
+    b.phenotype = computePlantPhenotype(s, b)
+    far.phenotype = computePlantPhenotype(s, far)
+    expect(a.phenotype.pestDamage).toBeGreaterThan(b.phenotype.pestDamage)
+    expect(b.phenotype.pestDamage).toBeGreaterThan(far.phenotype.pestDamage)
+    expect(a.phenotype.pestDamage).toBeGreaterThan(0)
+    // 旧存档（缺省 origin）回退全图同压
+    delete s.outbreak.pest.ox
+    delete s.outbreak.pest.oy
+    expect(outbreakPressureAt(s, 3, 0, 'pest')).toBeCloseTo(1, 6)
   })
 })

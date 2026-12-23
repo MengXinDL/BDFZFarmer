@@ -4,6 +4,7 @@ import { useGameStore } from '@/stores/game'
 import { useUiStore } from '@/stores/ui'
 import { cellInfo, cellKey } from '@/game/core/state'
 import {
+  FIELD_POP_PER_CELL,
   STATION_BUILD_COST,
   remainingGrowthDays,
   stationKnowledgePerSec,
@@ -219,6 +220,11 @@ function openTrial() {
   if (s) ui.openTrialPanel(s.x, s.y)
 }
 
+function openTrialScene() {
+  const s = selected.value
+  if (s) ui.openTrialScene(s.x, s.y)
+}
+
 function fastForward() {
   if (!plant.value || ffInfo.value.disabled) return
   const res = game.fastForwardPlant(plant.value.id)
@@ -333,6 +339,8 @@ function colorHex(landType: number): string {
             <span>株高 {{ plant.phenotype.height.toFixed(0) }} cm</span>
             <span class="dot-sep">·</span>
             <span>产 ¥{{ plant.phenotype.yieldPerSec.toFixed(2) }}/秒</span>
+            <span class="dot-sep">·</span>
+            <span>群体约 {{ FIELD_POP_PER_CELL }} 株/格</span>
           </div>
           <div v-if="plant.stage === 'mature'" class="line3">
             <template v-if="plant.seedHarvested">已成熟 · 已留过种（每株一次）</template>
@@ -385,14 +393,17 @@ function colorHex(landType: number): string {
             <span>不产经费，只出数据与种子</span>
           </div>
           <div v-if="trialUpgradeInfo.reason" class="blocked">{{ trialUpgradeInfo.reason }}</div>
-          <div v-else class="line3">点「试验田」进小区面板：播种 / 看散点 / 单株留种</div>
+          <div v-else class="line3">「详细查看」进近景拖拽育种；「小区」看散点/播种/单株留种</div>
         </div>
         <div class="btns">
-          <button class="farm-btn farm-btn--green" type="button" @click="openTrial">
-            <span>试验田</span>
+          <button class="farm-btn farm-btn--green" type="button" title="进入试验田近景：看每株位置、拖拽排位与拖入亲本框育种" @click="openTrialScene">
+            <span>详细查看</span>
+          </button>
+          <button class="farm-btn" type="button" @click="openTrial">
+            <span>小区</span>
           </button>
           <button
-            class="farm-btn"
+            class="farm-btn farm-btn--cream"
             type="button"
             :disabled="trialUpgradeInfo.disabled"
             :title="trialUpgradeInfo.reason"

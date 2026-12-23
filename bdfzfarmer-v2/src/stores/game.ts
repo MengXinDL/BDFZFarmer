@@ -43,7 +43,9 @@ import {
   backcrossPlantLots,
   buildTrial as buildTrialCore,
   crossPlantLots,
+  moveTrialPlant as moveTrialPlantCore,
   plantInPlot as plantInPlotCore,
+  promoteTrialLot as promoteTrialLotCore,
   selfPlantLot,
   upgradeTrial as upgradeTrialCore,
   type LotHarvestResult,
@@ -345,8 +347,11 @@ export const useGameStore = defineStore('game', {
       if (res.ok) {
         const ui = useUiStore()
         const variants = res.lotIds?.length ?? 0
+        const inTrial = !!this.plants[plantId]?.inTrial
         ui.toast(
-          `自交留种：收 ${res.seeds} 粒${variants > 1 ? ` · 分离出 ${variants} 种基因型批次` : ''}，已入品系库`,
+          `自交留种：收 ${res.seeds} 粒${variants > 1 ? ` · 分离出 ${variants} 种基因型批次` : ''}，${
+            inTrial ? '已入本试验田种子池（可投产后进主库）' : '已入品系库'
+          }`,
           'success',
         )
         this.persist()
@@ -362,8 +367,11 @@ export const useGameStore = defineStore('game', {
       if (res.ok) {
         const ui = useUiStore()
         const variants = res.lotIds?.length ?? 0
+        const inTrial = !!this.plants[motherId]?.inTrial
         ui.toast(
-          `杂交成功：收 ${res.seeds} 粒 F1${variants > 1 ? ` · ${variants} 个基因型批次` : ''}，已入品系库`,
+          `杂交成功：收 ${res.seeds} 粒 F1${variants > 1 ? ` · ${variants} 个基因型批次` : ''}，${
+            inTrial ? '已入本试验田种子池（可投产后进主库）' : '已入品系库'
+          }`,
           'success',
         )
         this.persist()
@@ -381,8 +389,11 @@ export const useGameStore = defineStore('game', {
         const bg = res.lotIds?.length
           ? this.lots[res.lotIds[0]!]?.backgroundRecovery
           : undefined
+        const inTrial = !!this.plants[motherId]?.inTrial
         ui.toast(
-          `回交成功：收 ${res.seeds} 粒${bg ? ` · 轮回亲本背景约 ${Math.round(bg * 100)}%` : ''}，已入品系库`,
+          `回交成功：收 ${res.seeds} 粒${bg ? ` · 轮回亲本背景约 ${Math.round(bg * 100)}%` : ''}，${
+            inTrial ? '已入本试验田种子池（可投产后进主库）' : '已入品系库'
+          }`,
           'success',
         )
         this.persist()
@@ -430,6 +441,23 @@ export const useGameStore = defineStore('game', {
         )
         this.persist()
       }
+      return res
+    },
+
+    /** 试验田种子池批次「投入生产」：可选改名，进主种子库并从池中移除 */
+    promoteTrialLot(x: number, y: number, poolId: string, name?: string): { ok: boolean; reason?: string; lotId?: string; name?: string } {
+      const res = promoteTrialLotCore(this.$state as GameState, x, y, poolId, name)
+      if (res.ok) {
+        useUiStore().toast(`已投产：${res.name} · 进入主种子库`, 'success')
+        this.persist()
+      }
+      return res
+    },
+
+    /** 拖动调整试验田植株位置（同小区重排 / 跨小区移位或交换） */
+    moveTrialPlant(x: number, y: number, plantId: string, toPlot: number, toSlot: number): { ok: boolean; reason?: string } {
+      const res = moveTrialPlantCore(this.$state as GameState, x, y, plantId, toPlot, toSlot)
+      if (res.ok) this.persist()
       return res
     },
 
