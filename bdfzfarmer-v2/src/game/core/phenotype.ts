@@ -255,6 +255,8 @@ export function calcPhenotype(
     tempResp: tempRange,
     moistResp: moistRange,
     envFactor: { temp: tempResp, moist: moistResp, combined: envCombined },
+    lodgingRisk: 0,
+    lodged: false,
     fertility,
     fertilityProb,
     pollenFertile: pollen,

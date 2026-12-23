@@ -11,15 +11,15 @@ import {
 } from '@/game/core/time'
 
 describe('时间系统', () => {
-  it('快进收费 = max(1, ceil(跳过天数 × 3))（v0.19 尺度）', () => {
-    expect(fastForwardCost(0)).toBe(1)
-    expect(fastForwardCost(-3)).toBe(1)
-    expect(fastForwardCost(0.1)).toBe(1)
-    expect(fastForwardCost(0.33)).toBe(1)
-    expect(fastForwardCost(0.34)).toBe(2)
-    expect(fastForwardCost(1)).toBe(3)
-    expect(fastForwardCost(2.4)).toBe(8)
-    expect(fastForwardCost(10)).toBe(30)
+  it('快进收费 = max(1000, ceil(跳过天数 × 3000))（v0.20 尺度）', () => {
+    expect(fastForwardCost(0)).toBe(1000)
+    expect(fastForwardCost(-3)).toBe(1000)
+    expect(fastForwardCost(0.1)).toBe(1000)
+    expect(fastForwardCost(0.33)).toBe(1000)
+    expect(fastForwardCost(0.35)).toBe(1050)
+    expect(fastForwardCost(1)).toBe(3000)
+    expect(fastForwardCost(2.4)).toBe(7200)
+    expect(fastForwardCost(10)).toBe(30000)
   })
 
   it('默认 1 游戏日 = 600 现实秒（10 分钟）', () => {

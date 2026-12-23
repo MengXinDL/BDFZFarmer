@@ -25,8 +25,9 @@ export interface SpeciesDef {
   /** 染色体组：['A'](2x) / ['A','B'](4x) / ['A','B','D'](6x) */
   genomes: string[]
   /**
-   * 每个显示/播种的「一株」代表多少真实株（株数当量）。
-   * 大田密植作物 10（3×3 株位满格 ≈ 90 株）；果树等单株管理作物可设 1；缺省按 1。
+   * 每个显示/播种的「一单元」代表多少真实株（株数当量）。
+   * v0.20：麦子为基本单位，大田密植作物 10000 株/单元（4×4=16 单元满格 = 16 万株 ≈ 一亩）；
+   * 果树等单株管理作物约 1000 株/单元（一颗果树占地抵千株麦子）；缺省按 1000。
    */
   plantsPerUnit?: number
   base: {
@@ -238,7 +239,7 @@ export interface PlantState {
   phenotype: Phenotype
   /** 成熟后累积的种子数（M3 收种用） */
   seedAccum: number
-  /** 普通农田格内株位序号 0..8（3×3，空位 null）；试验田/旧数据可缺省 */
+  /** 普通农田格内株位序号 0..15（4×4，空位 null）；试验田/旧数据可缺省 */
   slotInField?: number
   /** 已累计产出的经费 */
   earned: number
@@ -333,6 +334,10 @@ export interface Phenotype {
   moistResp: { lo: number; mid: number; hi: number }
   /** 当前环境温湿度响应系数（各自 0~1）与乘积 */
   envFactor: { temp: number; moist: number; combined: number }
+  /** 本格过密引起的倒伏风险 0~1（仅普通农田；试验田为 0） */
+  lodgingRisk: number
+  /** 本株是否已倒伏（按个体确定性抽取；倒伏株产出/产种下降） */
+  lodged: boolean
   /** 倍性可育（所有组双拷贝） */
   fertility: boolean
   /** 实际结实率系数（倍性 × 多倍体部分不育；奇倍体 ≤0.05） */

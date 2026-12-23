@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import { ECONOMY_VERSION, createInitialState, makeField } from '@/game/core/state'
 import { parseSave, migrateEconomy, serialize } from '@/game/core/save'
-import { fieldPlantIds, fieldPopulation, plantFromLot } from '@/game/core/plants'
+import { FIELD_SLOTS, fieldPlantIds, fieldPopulation, plantFromLot } from '@/game/core/plants'
 import { buildTrial, plantInPlot } from '@/game/core/breed'
 import type { GameState } from '@/game/core/state'
 
 /** 构造 v0.18 旧结构：普通田 1 个群体对象 + 试验田 3 株 + 旧经济数值 */
 function oldSave(): GameState {
   const s = createInitialState()
-  // 当前 createInitialState 已给 9 粒；改回旧档 1 粒、旧价格
+  // 当前 createInitialState 已是 v3；改回旧档：缺 economyVersion、旧价格
   s.economyVersion = undefined
-  s.money = 900
+  s.money = 100_000
   s.knowledge = 900
   s.lots['lot-0']!.count = 12
   s.starterSeeds = 12
@@ -26,47 +26,52 @@ function oldSave(): GameState {
   delete f.plantIds
   p.slotInField = undefined
   for (const id of Object.keys(s.plants)) if (id !== p.id) delete s.plants[id]
-  // 试验田：1 块已建 + 小区里 1 株（不该拆成 9 株）
+  // 试验田：1 块已建 + 小区里 3 株（不该拆成 9/16 株）
   s.fields['1,0'] = makeField(s.worldSeed, 1, 0)
-  s.money = 900
   expect(buildTrial(s, 1, 0).ok).toBe(true)
-  s.money = 900
   const pr = plantInPlot(s, 1, 0, 0, 'lot-0')
   expect(pr.ok).toBe(true)
   for (const id of pr.plantIds ?? []) {
     const tp = s.plants[id]!
     tp.seedAccum = 9
   }
+  // 旧档数值：旧钱 900、旧知识 900、旧种子 8 粒
+  s.money = 900
+  s.knowledge = 900
   return s
 }
 
-describe('v0.18 → v0.19 经济/株位迁移', () => {
-  it('旧单株田拆成 9 株（中心保留原株）：当量 90、总收益保住；钱/知识 ÷9、种子 ×9', () => {
+describe('旧存档迁移（v0.18 → v0.19 → v0.20）', () => {
+  it('旧单株田拆成 9 株再扩成 16 单元位：9 株/9 万株当量；钱/知识 ÷9 再 ×1000、种子 ×9 不再膨胀', () => {
     const old = oldSave()
     const raw = JSON.stringify(old)
     const s = parseSave(raw)!
     expect(s.economyVersion).toBe(ECONOMY_VERSION)
-    expect(s.money).toBe(100)
-    expect(s.knowledge).toBe(100)
-    // 旧档种子：12 粒 → 普通田 1 粒 → 试验田小区 3 粒 = 余 8 粒；迁移 ×9 = 72
+    // 900 ÷9 = 100 → ×1000 = 100000
+    expect(s.money).toBe(100_000)
+    expect(s.knowledge).toBe(100_000)
+    // 旧档种子：12 粒 → 普通田 1 粒 → 试验田小区 3 粒 = 余 8 粒；v19 ×9 = 72，v20 保持粒数
     expect(old.lots['lot-0']!.count).toBe(8)
     expect(s.lots['lot-0']!.count).toBe(72)
     expect(s.starterSeeds).toBe(72)
     const field = s.fields['0,0']!
     const ids = fieldPlantIds(field)
     expect(ids).toHaveLength(9)
-    expect(fieldPopulation(s, field)).toBe(90)
-    // 原株保留在中心株位 4，seedAccum/earned ÷9
+    expect(field.plantIds).toHaveLength(FIELD_SLOTS) // 9 → 16 单元位，空位补 null
+    expect(field.plantIds!.slice(9).every((x) => x === null)).toBe(true)
+    expect(fieldPopulation(s, field)).toBe(90_000)
+    // 原株保留在中心单元位 4，seedAccum ÷9（种子不变），earned ÷9 再 ×1000
     const center = s.plants[field.plantIds![4]!]!
     expect(center.seedAccum).toBeCloseTo(5, 6)
-    expect(center.earned).toBeCloseTo(10, 6)
+    expect(center.earned).toBeCloseTo(10_000, 6)
     // 克隆株个体差异独立
     const seeds = new Set(ids.map((id) => s.plants[id]!.individual.seed))
     expect(seeds.size).toBe(9)
-    // 满格每株单产 ×9 仍约等于旧一棵群体产出（缩放后同档）
+    // 表型按新物种数值重算（单产 ×1000 档）
     const total = ids.reduce((a, id) => a + s.plants[id]!.phenotype.yieldPerSec, 0)
-    expect(total).toBeGreaterThan(0.1)
-    // 试验田不拆：仍 3 株/小区、seedAccum ÷9
+    expect(total).toBeGreaterThan(100)
+    expect(total).toBeLessThan(2000)
+    // 试验田不拆：仍 3 株/小区、seedAccum 只 ÷9 不 ×1000
     const tri = s.fields['1,0']!
     expect(tri.use).toBe('trial')
     const plotPlants = tri.trial!.plots[0]!.plantIds
@@ -74,7 +79,40 @@ describe('v0.18 → v0.19 经济/株位迁移', () => {
     for (const id of plotPlants) expect(s.plants[id]!.seedAccum).toBeCloseTo(1, 6)
   })
 
-  it('迁移幂等：已带 economyVersion=2 的存档再次解析不再缩放', () => {
+  it('v0.19 存档（9 株位）→ v0.20：钱/知识/已产经费 ×1000，种子粒数与 seedAccum 不变，株位扩到 16', () => {
+    const s = createInitialState()
+    s.economyVersion = 2
+    s.money = 123.45
+    s.knowledge = 67.8
+    s.lots['lot-0']!.count = 9
+    s.starterSeeds = 9
+    const r1 = plantFromLot(s, 0, 0, 'lot-0')
+    const r2 = plantFromLot(s, 0, 0, 'lot-0')
+    const p1 = s.plants[r1.plantId!]!
+    const p2 = s.plants[r2.plantId!]!
+    p1.earned = 7
+    p1.seedAccum = 2.5
+    p2.earned = 0.5
+    // 模拟旧版 9 槽
+    s.fields['0,0']!.plantIds = s.fields['0,0']!.plantIds!.slice(0, 9)
+    const parsed = parseSave(JSON.stringify(s))!
+    expect(parsed.economyVersion).toBe(ECONOMY_VERSION)
+    expect(parsed.money).toBe(123_450)
+    expect(parsed.knowledge).toBe(67_800)
+    expect(parsed.lots['lot-0']!.count).toBe(7) // 9 - 2 粒，不再 ×9
+    expect(parsed.starterSeeds).toBe(7)
+    expect(parsed.plants[p1.id]!.earned).toBe(7000)
+    expect(parsed.plants[p1.id]!.seedAccum).toBeCloseTo(2.5, 6)
+    expect(parsed.plants[p2.id]!.earned).toBe(500)
+    const field = parsed.fields['0,0']!
+    expect(field.plantIds).toHaveLength(FIELD_SLOTS)
+    expect(fieldPlantIds(field)).toHaveLength(2)
+    expect(fieldPopulation(parsed, field)).toBe(20_000)
+    // 表型已按新尺度重算（单产从 0.05 档升到 50 档）
+    expect(parsed.plants[p1.id]!.phenotype.yieldPerSec).toBeGreaterThan(10)
+  })
+
+  it('迁移幂等：已带 economyVersion=3 的存档再次解析不再缩放', () => {
     const old = oldSave()
     const once = parseSave(JSON.stringify(old))!
     const twice = parseSave(serialize(once))!
@@ -82,6 +120,8 @@ describe('v0.18 → v0.19 经济/株位迁移', () => {
     expect(twice.knowledge).toBe(once.knowledge)
     expect(twice.lots['lot-0']!.count).toBe(once.lots['lot-0']!.count)
     expect(fieldPlantIds(twice.fields['0,0']!)).toHaveLength(9)
+    expect(twice.fields['0,0']!.plantIds).toHaveLength(FIELD_SLOTS)
+    expect(twice.economyVersion).toBe(ECONOMY_VERSION)
     expect(typeof migrateEconomy).toBe('function')
   })
 })

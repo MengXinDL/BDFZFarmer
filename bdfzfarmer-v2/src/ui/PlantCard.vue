@@ -6,6 +6,7 @@ import { getSpecies } from '@/game/config/species'
 import { FIELD_SLOTS, fieldPlantIds, fieldPopulation, plantsPerUnitOf, remainingGrowthDays } from '@/game/core/plants'
 import { cellKey } from '@/game/core/state'
 import AppIcon from './AppIcon.vue'
+import { fmtAmount, fmtRate } from '@/game/config/format'
 
 const game = useGameStore()
 const ui = useUiStore()
@@ -23,7 +24,7 @@ const siblings = computed<string[]>(() => {
   return fieldPlantIds(field.value)
 })
 const sibIndex = computed(() => siblings.value.indexOf(plant.value?.id ?? ''))
-const unit = computed(() => (plant.value ? plantsPerUnitOf(plant.value.speciesId) : 1))
+const unit = computed(() => (plant.value ? plantsPerUnitOf(plant.value.speciesId) : 1000))
 const fieldEq = computed(() =>
   field.value && field.value.use === 'crop' ? fieldPopulation(game, field.value) : unit.value,
 )
@@ -95,14 +96,18 @@ const tags = computed(() => {
     <div class="pc-grid">
       <div><em>株高</em><b>{{ ph.height.toFixed(1) }} cm</b></div>
       <div><em>熟期</em><b>{{ ph.growthDays.toFixed(1) }} 游戏日</b></div>
-      <div><em>产出</em><b>¥{{ ph.yieldPerSec.toFixed(3) }}/秒</b></div>
+      <div><em>产出</em><b>¥{{ fmtRate(ph.yieldPerSec) }}/秒</b></div>
       <div><em>产种</em><b>{{ ph.seedPerSec.toFixed(3) }} 粒/秒</b></div>
       <div><em>环境系数</em><b>×{{ ph.envFactor.combined.toFixed(2) }}</b></div>
-      <div><em>已产经费</em><b>¥{{ plant.earned.toFixed(2) }}</b></div>
+      <div>
+        <em>倒伏</em>
+        <b>{{ Math.round((ph.lodgingRisk ?? 0) * 100) }}%{{ ph.lodged ? ' · 已倒伏（折减）' : '' }}</b>
+      </div>
+      <div><em>已产经费</em><b>¥{{ fmtAmount(plant.earned) }}</b></div>
       <div class="pc-wide">
         <em>群体</em>
         <b v-if="plant.inTrial">试验小区 · 每株当量 {{ unit }} 株</b>
-        <b v-else>本格 {{ siblings.length }}/{{ FIELD_SLOTS }} 株位 · 约 {{ fieldEq }} 株当量（本株 {{ unit }} 株）</b>
+        <b v-else>本格 {{ siblings.length }}/{{ FIELD_SLOTS }} 单元/亩 · 约 {{ fieldEq }} 株当量（本株 {{ unit }} 株）</b>
       </div>
       <div><em>受损株</em><b>约 {{ Math.round((ph.pestDamage + ph.diseaseDamage) * unit) }} 株当量</b></div>
     </div>

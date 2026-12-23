@@ -6,13 +6,16 @@ import { cellInfo, cellKey } from '@/game/core/state'
 import {
   FIELD_SLOTS,
   STATION_BUILD_COST,
+  fieldLodgingRisk,
   fieldPlantIds,
   fieldPopulation,
+  fieldSowingLabel,
   plantsPerUnitOf,
   remainingGrowthDays,
   stationKnowledgePerSec,
   stationUpgradeCost,
 } from '@/game/core/plants'
+import { fmtAmount, fmtRate } from '@/game/config/format'
 import { fastForwardCost } from '@/game/core/time'
 import {
   TRIAL_BUILD_COST,
@@ -76,6 +79,8 @@ const sumYieldPerSec = computed(() =>
 const matureCount = computed(() => plants.value.filter((p) => p.stage === 'mature').length)
 const firstMature = computed(() => plants.value.find((p) => p.stage === 'mature'))
 const fieldUnit = computed(() => (plant.value ? plantsPerUnitOf(plant.value.speciesId) : 0))
+const actionSowing = computed(() => fieldSowingLabel(game, field.value))
+const actionLodgingPct = computed(() => Math.round(fieldLodgingRisk(field.value) * 100))
 const allHarvested = computed(() => plants.value.length > 0 && plants.value.every((p) => p.seedHarvested))
 const fieldRemainDays = computed(() => {
   const ds = plants.value
@@ -108,7 +113,7 @@ const stationBlock = computed(() => {
   const f = field.value
   if (!f || f.use !== 'empty') return ''
   if (Math.floor(game.money) < STATION_BUILD_COST) {
-    return `经费不够，还差 ¥${STATION_BUILD_COST - Math.floor(game.money)}`
+    return `经费不够，还差 ¥${fmtAmount(STATION_BUILD_COST - Math.floor(game.money))}`
   }
   return ''
 })
@@ -118,7 +123,7 @@ const trialBlock = computed(() => {
   const f = field.value
   if (!f || f.use !== 'empty') return ''
   if (Math.floor(game.money) < TRIAL_BUILD_COST) {
-    return `经费不够，还差 ¥${TRIAL_BUILD_COST - Math.floor(game.money)}`
+    return `经费不够，还差 ¥${fmtAmount(TRIAL_BUILD_COST - Math.floor(game.money))}`
   }
   return ''
 })
@@ -142,8 +147,8 @@ const ffInfo = computed(() => {
     useTickets >= growable.length
       ? `快进（券×${growable.length}）`
       : useTickets > 0
-        ? `快进 ¥${cost}（券×${useTickets}）`
-        : `快进 ¥${cost}`
+        ? `快进 ¥${fmtAmount(cost)}（券×${useTickets}）`
+        : `快进 ¥${fmtAmount(cost)}`
   if (guided.value) {
     return { visible: true, label, disabled: true, reason: '引导期会免费自动快进，先按引导走' }
   }
@@ -152,7 +157,7 @@ const ffInfo = computed(() => {
       visible: true,
       label,
       disabled: true,
-      reason: `经费不够，快进需要 ¥${cost}（或 ${growable.length} 张快进券）`,
+      reason: `经费不够，快进需要 ¥${fmtAmount(cost)}（或 ${growable.length} 张快进券）`,
     }
   }
   return { visible: true, label, disabled: false, reason: '' }
@@ -167,7 +172,7 @@ const upgradeInfo = computed(() => {
   const cost = stationUpgradeCost(f.stationLevel ?? 1)
   if (guided.value) return { cost, disabled: true, reason: `先完成当前引导步骤：${game.guideDef.title}` }
   if (Math.floor(game.money) < cost) {
-    return { cost, disabled: true, reason: `经费不够，还差 ¥${cost - Math.floor(game.money)}` }
+    return { cost, disabled: true, reason: `经费不够，还差 ¥${fmtAmount(cost - Math.floor(game.money))}` }
   }
   return { cost, disabled: false, reason: '' }
 })
@@ -182,7 +187,7 @@ const trialUpgradeInfo = computed(() => {
   const cost = trialUpgradeCost(f.trial.level)
   if (guided.value) return { cost, disabled: true, reason: `先完成当前引导步骤：${game.guideDef.title}` }
   if (Math.floor(game.money) < cost) {
-    return { cost, disabled: true, reason: `经费不够，还差 ¥${cost - Math.floor(game.money)}` }
+    return { cost, disabled: true, reason: `经费不够，还差 ¥${fmtAmount(cost - Math.floor(game.money))}` }
   }
   return { cost, disabled: false, reason: '' }
 })
@@ -194,7 +199,7 @@ const buyBlockedReason = computed(() => {
     return `先完成当前引导步骤：${game.guideDef.title}`
   }
   if (Math.floor(game.money) < ghost.value.price) {
-    return `经费不够，还差 ¥${ghost.value.price - Math.floor(game.money)}`
+    return `经费不够，还差 ¥${fmtAmount(ghost.value.price - Math.floor(game.money))}`
   }
   return ''
 })
@@ -345,7 +350,7 @@ function colorHex(landType: number): string {
             @click="buildStation"
           >
             <span>试验站</span>
-            <span class="price">¥{{ STATION_BUILD_COST }}</span>
+            <span class="price">¥{{ fmtAmount(STATION_BUILD_COST) }}</span>
           </button>
           <button
             class="farm-btn farm-btn--cream"
@@ -355,12 +360,12 @@ function colorHex(landType: number): string {
             @click="buildTrial"
           >
             <span>试验田</span>
-            <span class="price">¥{{ TRIAL_BUILD_COST }}</span>
+            <span class="price">¥{{ fmtAmount(TRIAL_BUILD_COST) }}</span>
           </button>
         </div>
       </template>
 
-      <!-- 作物（一格多个株位，一粒一株，可疏可密 / 间行） -->
+      <!-- 作物（一格 16 个播种单元（一亩），一粒一单元，可疏可密 / 间行 / 调密度） -->
       <template v-else-if="plants.length && species">
         <div class="action-badge action-badge--green"><AppIcon name="sprout" :size="26" /></div>
         <div class="info">
@@ -377,21 +382,27 @@ function colorHex(landType: number): string {
             <span v-else class="purity is-mix">间行混种 {{ speciesCount }} 品系</span>
           </div>
           <div class="line2">
-            <span>株位 {{ fieldCount }}/{{ FIELD_SLOTS }}（约 {{ fieldEq }} 株当量）</span>
+            <span>单元 {{ fieldCount }}/{{ FIELD_SLOTS }}（约 {{ fieldEq }} 株当量）</span>
+            <span class="dot-sep">·</span>
+            <span class="sowing-mini">{{ actionSowing }}</span>
             <span class="dot-sep">·</span>
             <span>熟 {{ matureCount }}/{{ fieldCount }}</span>
             <span class="dot-sep">·</span>
-            <span>合计产 ¥{{ sumYieldPerSec.toFixed(3) }}/秒</span>
+            <span>合计产 ¥{{ fmtRate(sumYieldPerSec) }}/秒</span>
+            <template v-if="actionLodgingPct > 0">
+              <span class="dot-sep">·</span>
+              <span class="lodging-mini">倒伏 {{ actionLodgingPct }}%</span>
+            </template>
           </div>
           <div v-if="matureCount === fieldCount" class="line3">
             <template v-if="allHarvested">全部成熟 · 已留过种（每株一次）</template>
             <template v-else>
-              全部成熟 · 单株当量 {{ fieldUnit }} 株 · 可查看单株 / 育种留种
+              全部成熟 · 每单元当量 {{ fieldUnit }} 株 · 可查看单株 / 育种留种
             </template>
           </div>
           <div v-else-if="ffInfo.reason" class="blocked">{{ ffInfo.reason }}</div>
           <div v-else class="line3">
-            未熟株最快约 {{ fieldRemainDays.toFixed(1) }} 游戏日成熟 · 单株当量 {{ fieldUnit }} 株
+            未熟株最快约 {{ fieldRemainDays.toFixed(1) }} 游戏日成熟 · 每单元当量 {{ fieldUnit }} 株
           </div>
         </div>
         <div class="btns">
@@ -411,7 +422,7 @@ function colorHex(landType: number): string {
             v-if="fieldCount < FIELD_SLOTS"
             class="farm-btn"
             type="button"
-            :title="`再播 1 粒长 1 株，本格还有 ${FIELD_SLOTS - fieldCount} 个空株位`"
+            :title="`再播 1 粒长 1 单元（约 1 万株麦子），本格还有 ${FIELD_SLOTS - fieldCount} 个空单元`"
             @click="openSowMore"
           >
             <span>补种</span>
@@ -462,7 +473,7 @@ function colorHex(landType: number): string {
             @click="upgradeTrial"
           >
             <span>升级</span>
-            <span class="price">¥{{ trialUpgradeInfo.cost }}</span>
+            <span class="price">¥{{ fmtAmount(trialUpgradeInfo.cost) }}</span>
           </button>
         </div>
       </template>
@@ -476,7 +487,7 @@ function colorHex(landType: number): string {
             <b class="coord">({{ field.x }}, {{ field.y }})</b>
           </div>
           <div class="line2">
-            <span>产出 知识 +{{ stationRate < 0.1 ? stationRate.toFixed(3) : stationRate.toFixed(2) }}/秒</span>
+            <span>产出 知识 +{{ fmtRate(stationRate) }}/秒</span>
           </div>
           <div v-if="upgradeInfo.reason" class="blocked">{{ upgradeInfo.reason }}</div>
           <div v-else class="line3">升级后知识产出翻倍（×2.8）</div>
@@ -490,7 +501,7 @@ function colorHex(landType: number): string {
             @click="upgradeStation"
           >
             <span>升级</span>
-            <span class="price">¥{{ upgradeInfo.cost }}</span>
+            <span class="price">¥{{ fmtAmount(upgradeInfo.cost) }}</span>
           </button>
           <button class="farm-btn farm-btn--cream" type="button" @click="cancel">取消</button>
         </div>
@@ -541,7 +552,7 @@ function colorHex(landType: number): string {
         <button class="farm-btn" type="button" :disabled="!!buyBlockedReason" @click="buy">
           <AppIcon name="coin" :size="19" />
           <span>买下这块浮岛</span>
-          <span class="price">¥{{ ghost.price }}</span>
+          <span class="price">¥{{ fmtAmount(ghost.price) }}</span>
         </button>
         <button class="farm-btn farm-btn--cream" type="button" @click="cancel">取消</button>
       </div>
@@ -741,6 +752,14 @@ function colorHex(landType: number): string {
 .dot-sep {
   color: var(--brown-300);
 }
+.sowing-mini {
+  color: #2f6f1c;
+  font-weight: 700;
+}
+.lodging-mini {
+  color: #a3560c;
+  font-weight: 800;
+}
 .line3 {
   margin-top: 3px;
   font-size: 11px;
@@ -832,7 +851,15 @@ function colorHex(landType: number): string {
     font-size: 11px;
     gap: 3px;
   }
-  .line3 {
+  .sowing-mini {
+  color: #2f6f1c;
+  font-weight: 700;
+}
+.lodging-mini {
+  color: #a3560c;
+  font-weight: 800;
+}
+.line3 {
     font-size: 10.5px;
   }
   .btns {
@@ -902,7 +929,15 @@ function colorHex(landType: number): string {
     overflow: hidden;
     font-size: 10.5px;
   }
-  .line3 {
+  .sowing-mini {
+  color: #2f6f1c;
+  font-weight: 700;
+}
+.lodging-mini {
+  color: #a3560c;
+  font-weight: 800;
+}
+.line3 {
     margin-top: 1px;
     overflow: hidden;
     font-size: 10px;

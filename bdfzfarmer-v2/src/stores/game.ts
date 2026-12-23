@@ -56,6 +56,7 @@ import {
 } from '@/game/core/breed'
 import type { TaskId } from '@/game/core/state'
 import { useUiStore } from './ui'
+import { fmtAmount } from '@/game/config/format'
 
 function formatSpan(seconds: number): string {
   if (seconds < 60) return `${Math.round(seconds)} 秒`
@@ -226,7 +227,7 @@ export const useGameStore = defineStore('game', {
       }
       const info = cellInfo(this, x, y)
       if (Math.floor(this.money) < info.price) {
-        return { ok: false, reason: `经费不够，还差 ¥${info.price - Math.floor(this.money)}` }
+        return { ok: false, reason: `经费不够，还差 ¥${fmtAmount(info.price - Math.floor(this.money))}` }
       }
       this.money -= info.price
       this.fields[key] = makeField(this.worldSeed, x, y, Date.now())
@@ -250,7 +251,7 @@ export const useGameStore = defineStore('game', {
       const ui = useUiStore()
       const plant = res.plantId ? this.plants[res.plantId] : undefined
       const species = plant ? getSpecies(plant.speciesId) : undefined
-      ui.toast(`种下 1 株${species?.name ?? '作物'}`, 'success')
+      ui.toast(`种下 1 单元${species ? `（${species.name}，约 ${species.plantsPerUnit ?? 1000} 株）` : ''}`, 'success')
       if (this.tutorial.mode === 'guided' && this.tutorial.guideStep === 'plant-seed' && plant) {
         // 引导期福利：自动快进到成熟，方便下一步看单株卡
         plant.growth = 1
@@ -263,7 +264,7 @@ export const useGameStore = defineStore('game', {
       return res
     },
 
-    /** 一次播多株（点「种满」快捷；逐粒扣种，每粒长成独立一株，填满本格空株位） */
+    /** 一次播多单元（按每亩播种量方案快捷播；逐粒扣种，每粒长成独立一单元，填本格空单元位） */
     sowMany(x: number, y: number, lotId: string, n: number): PlantResult {
       if (this.tutorial.mode === 'guided') {
         return { ok: false, reason: '引导期先亲手种 1 株（按引导走）' }
@@ -279,7 +280,7 @@ export const useGameStore = defineStore('game', {
       }
       if (planted > 0) {
         const ui = useUiStore()
-        ui.toast(`种下 ${planted} 株（每粒 1 株，本格 ${fieldPlantIds(this.fields[cellKey(x, y)]).length} 株位已用）`, 'success')
+        ui.toast(`种下 ${planted} 单元（每粒 1 单元，本格 ${fieldPlantIds(this.fields[cellKey(x, y)]).length}/16 单元/亩）`, 'success')
         this.persist()
       }
       return { ok: planted > 0, reason: planted > 0 ? undefined : '没有可播的种子或空位' }
@@ -321,10 +322,31 @@ export const useGameStore = defineStore('game', {
       if (ok) {
         const ui = useUiStore()
         if (ui.plantCardId && ids.includes(ui.plantCardId)) ui.closePlantCard()
-        ui.toast(`已铲除本格 ${ids.length} 株作物`, 'info')
+        ui.toast(`已铲除本格 ${ids.length} 个作物单元`, 'info')
         this.persist()
       }
       return ok
+    },
+
+    /** 间苗：移除本格最后播下的 1 个单元（降密度，降低病虫害与倒伏风险） */
+    thinField(x: number, y: number): { ok: boolean; reason?: string; removedId?: string; left?: number } {
+      if (this.tutorial.mode === 'guided') {
+        return { ok: false, reason: `先完成当前引导步骤：${this.guideDef.title}` }
+      }
+      const field = this.fields[cellKey(x, y)]
+      const ids = fieldPlantIds(field)
+      if (!ids.length) return { ok: false, reason: '本格没有可间苗的作物' }
+      const seqOf = (id: string) => Number.parseInt(id.replace(/^p/, ''), 10) || 0
+      const removedId = ids.reduce((a, b) => (seqOf(b) > seqOf(a) ? b : a))
+      const ok = removePlantFromField(this.$state as GameState, x, y, removedId)
+      if (ok) {
+        const ui = useUiStore()
+        if (ui.plantCardId === removedId) ui.closePlantCard()
+        const left = fieldPlantIds(this.fields[cellKey(x, y)]).length
+        ui.toast(`间苗：移除 #${removedId}，本格剩 ${left}/16 单元/亩`, 'info')
+        this.persist()
+      }
+      return { ok, removedId, left: fieldPlantIds(this.fields[cellKey(x, y)]).length }
     },
 
     /** 快进本格全部未成熟植株（逐株收费/用券；环境不适的跳过） */
@@ -354,7 +376,7 @@ export const useGameStore = defineStore('game', {
       if (matured === 0) return { ok: false, reason: failReason || '没有可快进的植株' }
       const parts: string[] = []
       if (tickets > 0) parts.push(`用券 ${tickets} 张`)
-      if (paid > 0) parts.push(`花 ¥${paid}`)
+      if (paid > 0) parts.push(`花 ¥${fmtAmount(paid)}`)
       useUiStore().toast(`快进 ${matured} 株成熟${parts.length ? `（${parts.join(' · ')}）` : ''}`, 'success')
       this.persist()
       return { ok: true, matured, paid, tickets }
@@ -367,7 +389,7 @@ export const useGameStore = defineStore('game', {
       const res = fastForwardPlantCore(this.$state as GameState, plantId)
       if (res.ok) {
         useUiStore().toast(
-          res.usedTicket ? '用掉 1 张快进券，作物成熟了' : `花 ¥${res.cost} 快进，作物成熟了`,
+          res.usedTicket ? '用掉 1 张快进券，作物成熟了' : `花 ¥${fmtAmount(res.cost ?? 0)} 快进，作物成熟了`,
           'success',
         )
         this.persist()
@@ -562,7 +584,7 @@ export const useGameStore = defineStore('game', {
       const ui = useUiStore()
       if (summary.moneyGained >= 1 || summary.matured.length) {
         const parts: string[] = []
-        if (summary.moneyGained >= 1) parts.push(`+¥${Math.floor(summary.moneyGained)}`)
+        if (summary.moneyGained >= 1) parts.push(`+¥${fmtAmount(summary.moneyGained)}`)
         if (summary.matured.length) parts.push(`${summary.matured.length} 株成熟`)
         const spanText =
           dtReal > OFFLINE_FULL_SPEED_SECONDS

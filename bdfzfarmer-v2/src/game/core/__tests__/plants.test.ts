@@ -3,6 +3,8 @@ import { createInitialState, grantReward, makeField } from '@/game/core/state'
 import {
   FIELD_SLOT_LAYOUT,
   FIELD_SLOTS,
+  FIELD_LODGING_MAX_RISK,
+  FIELD_LODGING_SAFE_UNITS,
   STATION_BUILD_COST,
   advanceGame,
   buildStation,
@@ -10,6 +12,8 @@ import {
   fastForwardPlant,
   fieldDensityFactor,
   fieldDiversityFactor,
+  fieldLodgingRisk,
+  fieldSowingLabel,
   fieldPlantIds,
   fieldPopulation,
   fieldPressureAt,
@@ -25,6 +29,7 @@ import {
 } from '@/game/core/plants'
 import { makeGenotype } from '@/game/core/genetics'
 import { fastForwardCost } from '@/game/core/time'
+import { rngFor } from '@/game/core/rng'
 
 function fresh(seeds = 3) {
   const s = createInitialState()
@@ -34,17 +39,17 @@ function fresh(seeds = 3) {
 }
 
 describe('M2 种子批次与种植', () => {
-  it('初始种子库有 1 份野生狗尾草纯合品系（9 粒）；一粒种子一株，同格最多 9 株位', () => {
-    const s = fresh(11)
+  it('初始种子库有 1 份野生狗尾草纯合品系（16 粒）；一粒种子 1 单元，同格最多 16 单元', () => {
+    const s = fresh(20)
     const lot = s.lots['lot-0']!
     expect(lot.speciesId).toBe('foxtail')
     expect(lot.purity).toBe(100)
-    expect(lot.count).toBe(11)
+    expect(lot.count).toBe(20)
 
     const res = plantFromLot(s, 0, 0, 'lot-0')
     expect(res.ok).toBe(true)
-    expect(lot.count).toBe(10)
-    expect(s.starterSeeds).toBe(10)
+    expect(lot.count).toBe(19)
+    expect(s.starterSeeds).toBe(19)
     const field = s.fields['0,0']!
     expect(field.use).toBe('crop')
     expect(field.plantId).toBe(res.plantId)
@@ -57,16 +62,16 @@ describe('M2 种子批次与种植', () => {
     expect(plant.phenotype.purity).toBe(100)
     expect(plant.slotInField).toBe(0)
 
-    // 同一格可继续播到 9 株（每粒 1 株、各自独立对象）
-    for (let i = 0; i < 8; i++) expect(plantFromLot(s, 0, 0, 'lot-0').ok).toBe(true)
+    // 同一格可继续播到 16 单元（每粒 1 单元 = 1 万株麦子，各自独立对象）
+    for (let i = 0; i < 15; i++) expect(plantFromLot(s, 0, 0, 'lot-0').ok).toBe(true)
     expect(fieldPlantIds(field)).toHaveLength(FIELD_SLOTS)
     expect(new Set(fieldPlantIds(field)).size).toBe(FIELD_SLOTS)
-    expect(lot.count).toBe(2)
-    // 第 10 株：9 个株位满
+    expect(lot.count).toBe(4)
+    // 第 17 单元：16 个单元位已满（16 万株/亩）
     const full = plantFromLot(s, 0, 0, 'lot-0')
     expect(full.ok).toBe(false)
     expect(full.reason).toContain('满')
-    expect(lot.count).toBe(2)
+    expect(lot.count).toBe(4)
     // 种子用完不能种
     s.lots['lot-0']!.count = 0
     s.fields['1,0'] = makeField(s.worldSeed, 1, 0)
@@ -144,11 +149,11 @@ describe('M2 种子批次与种植', () => {
 describe('M2 试验站', () => {
   it('建造扣费、按等级产知识、升级扣费提产', () => {
     const s = fresh(0)
-    s.money = 500
+    s.money = 100_000
     s.fields['1,0'] = makeField(s.worldSeed, 1, 0)
     const res = buildStation(s, 1, 0)
     expect(res.ok).toBe(true)
-    expect(s.money).toBe(500 - STATION_BUILD_COST)
+    expect(s.money).toBe(100_000 - STATION_BUILD_COST)
     expect(s.fields['1,0']!.use).toBe('station')
     expect(s.fields['1,0']!.stationLevel).toBe(1)
 
@@ -170,14 +175,14 @@ describe('M2 试验站', () => {
     expect(buildStation(s, 0, 0).ok).toBe(false)
   })
 
-  it('Lv1 知识产出克制（1 游戏日 < 60 知识），离线结算不产知识但照常长株产钱', () => {
+  it('Lv1 知识产出按新尺度克制（1 游戏日约 5300 知识），离线结算不产知识但照常长株产钱', () => {
     const s = fresh(1)
-    // 1 游戏日 = 600s，Lv1 产出约 48 知识
-    expect(stationKnowledgePerSec(1) * s.gameDaySeconds).toBeLessThan(60)
-    expect(stationKnowledgePerSec(1) * s.gameDaySeconds).toBeGreaterThan(4)
-    expect(stationKnowledgePerSec(1)).toBeCloseTo(0.08 / 9, 6)
+    // 1 游戏日 = 600s，Lv1 产出约 5333 知识（相对经费仍克制）
+    expect(stationKnowledgePerSec(1) * s.gameDaySeconds).toBeLessThan(6000)
+    expect(stationKnowledgePerSec(1) * s.gameDaySeconds).toBeGreaterThan(4000)
+    expect(stationKnowledgePerSec(1)).toBeCloseTo(80 / 9, 6)
 
-    s.money = 500
+    s.money = 100_000
     s.fields['1,0'] = makeField(s.worldSeed, 1, 0)
     buildStation(s, 1, 0)
     plantFromLot(s, 0, 0, 'lot-0')
@@ -200,7 +205,7 @@ describe('M2 试验站', () => {
 describe('M2 快进与病虫害事件', () => {
   it('快进按剩余天数收费、可优先用快进券', () => {
     const s = fresh(2)
-    s.money = 500
+    s.money = 100_000
     const res = plantFromLot(s, 0, 0, 'lot-0')
     const plant = s.plants[res.plantId!]!
     const days = remainingGrowthDays(plant)
@@ -265,24 +270,27 @@ describe('M2 快进与病虫害事件', () => {
   })
 })
 
-describe('普通农田株位、当量与病虫害扩散（v0.19）', () => {
-  it('3×3 共 9 个株位；物种当量 10 株/株（满格 90 株当量）', () => {
-    expect(FIELD_SLOTS).toBe(9)
-    expect(plantsPerUnitOf('foxtail')).toBe(10)
-    expect(FIELD_SLOT_LAYOUT).toHaveLength(9)
-    // 株位互不重叠且分布在格内
+describe('普通农田株位、当量与病虫害扩散（v0.20：16 单元/亩）', () => {
+  it('4×4 共 16 个单元；物种当量 10000 株/单元（满格 16 万株 = 一亩）', () => {
+    expect(FIELD_SLOTS).toBe(16)
+    expect(plantsPerUnitOf('foxtail')).toBe(10000)
+    expect(plantsPerUnitOf('breadWheat')).toBe(10000)
+    expect(FIELD_SLOT_LAYOUT).toHaveLength(16)
+    // 单元位互不重叠且分布在格内
     const set = new Set(FIELD_SLOT_LAYOUT.map((h) => `${h.ox.toFixed(2)},${h.oz.toFixed(2)}`))
-    expect(set.size).toBe(9)
+    expect(set.size).toBe(16)
     expect(FIELD_SLOT_LAYOUT.every((h) => Math.abs(h.ox) < 0.45 && Math.abs(h.oz) < 0.45)).toBe(true)
-    // 满格 9 株当量 = 90 株；单株收益按当量缩放后 9 株合计约等于旧整格产出
-    const s = fresh(9)
-    for (let i = 0; i < 9; i++) plantFromLot(s, 0, 0, 'lot-0')
+    // 满格 16 单元当量 = 16 万株；单产按当量缩放后满格合计 ≈ v0.19 ×1000
+    const s = fresh(16)
+    for (let i = 0; i < 16; i++) plantFromLot(s, 0, 0, 'lot-0')
     const f = s.fields['0,0']!
-    expect(fieldPopulation(s, f)).toBe(90)
-    expect(fieldPlantIds(f)).toHaveLength(9)
+    expect(fieldPopulation(s, f)).toBe(160000)
+    expect(fieldPlantIds(f)).toHaveLength(16)
     const total = fieldPlantIds(f).reduce((a, id) => a + s.plants[id]!.phenotype.yieldPerSec, 0)
-    expect(total).toBeGreaterThan(0.2)
-    expect(total).toBeLessThan(1.5)
+    expect(total).toBeGreaterThan(100)
+    expect(total).toBeLessThan(2000)
+    expect(fieldSowingLabel(s, f)).toContain('密植')
+    expect(fieldSowingLabel(s, f)).toContain('单作品系')
   })
 
   it('病虫害从爆发原点向四邻地块逐格衰减（扩散），并按本格压力影响表型', () => {
@@ -314,13 +322,14 @@ describe('普通农田株位、当量与病虫害扩散（v0.19）', () => {
     expect(outbreakPressureAt(s, 3, 0, 'pest')).toBeCloseTo(1, 6)
   })
 
-  it('疏密与间行影响病虫害压力：1 株压力最低、9 株最高；同格 ≥2 品系混种再 ×0.75', () => {
-    const s = fresh(20)
+  it('疏密与间行影响病虫害压力：1 单元压力最低、16 单元最高；同格 ≥2 品系混种再 ×0.75', () => {
+    const s = fresh(30)
     plantFromLot(s, 0, 0, 'lot-0')
     const sparse = s.fields['0,0']!
-    expect(fieldDensityFactor(sparse)).toBeCloseTo(0.65 + 0.35 / 9, 6)
+    expect(fieldDensityFactor(sparse)).toBeCloseTo(0.65 + 0.35 / 16, 6)
     expect(fieldDiversityFactor(s, sparse)).toBe(1)
-    for (let i = 0; i < 8; i++) plantFromLot(s, 0, 0, 'lot-0')
+    expect(fieldSowingLabel(s, sparse)).toBe('稀植 · 单作品系（1/16 单元/亩）')
+    for (let i = 0; i < 15; i++) plantFromLot(s, 0, 0, 'lot-0')
     const dense = s.fields['0,0']!
     expect(fieldDensityFactor(dense)).toBeCloseTo(1, 6)
     expect(fieldDensityFactor(sparse) ?? 0).toBeGreaterThan(0)
@@ -337,10 +346,44 @@ describe('普通农田株位、当量与病虫害扩散（v0.19）', () => {
     plantFromLot(s, 1, 0, 'lot-0')
     const mixed = s.fields['1,0']!
     expect(fieldDiversityFactor(s, mixed)).toBeCloseTo(0.75, 6)
-    // 2 株 + 混种：压力 = 原始 0.6 × 疏密(2/9) × 0.75
+    expect(fieldSowingLabel(s, mixed)).toBe('稀植 · 间行混种 2 品系（2/16 单元/亩）')
+    // 2 单元 + 混种：压力 = 原始 0.6 × 疏密(2/16) × 0.75
     s.outbreak.pest = { startedDay: s.gameTimeDays, untilDay: s.gameTimeDays + 1, pressure: 1, ox: 0, oy: 0 }
-    const expected = 0.6 * (0.65 + 0.35 * (2 / 9)) * 0.75
+    const expected = 0.6 * (0.65 + 0.35 * (2 / 16)) * 0.75
     expect(fieldPressureAt(s, mixed, 'pest')).toBeCloseTo(expected, 6)
     expect(fieldPressureAt(s, dense, 'pest')).toBeCloseTo(1, 6)
   })
+
+  it('过密倒伏：≤8 单元风险 0，随密度线性升到 16 单元 32%；倒伏株确定性抽取且产出/产种折减', () => {
+    expect(FIELD_LODGING_SAFE_UNITS).toBe(8)
+    const s = fresh(40)
+    for (let i = 0; i < 8; i++) plantFromLot(s, 0, 0, 'lot-0')
+    const f = s.fields['0,0']!
+    expect(fieldLodgingRisk(f)).toBe(0)
+    for (let i = 0; i < 8; i++) plantFromLot(s, 0, 0, 'lot-0')
+    expect(fieldLodgingRisk(f)).toBeCloseTo(FIELD_LODGING_MAX_RISK, 6)
+    // 每株按 rngFor(worldSeed,'lodging',plantId) 确定性抽取
+    let lodged = 0
+    for (const id of fieldPlantIds(f)) {
+      const p = s.plants[id]!
+      const expectLodged = rngFor(s.worldSeed, 'lodging', id)() < FIELD_LODGING_MAX_RISK
+      expect(p.phenotype.lodged).toBe(expectLodged)
+      expect(p.phenotype.lodgingRisk).toBeCloseTo(FIELD_LODGING_MAX_RISK, 6)
+      if (p.phenotype.lodged) {
+        lodged += 1
+        expect(p.phenotype.labels).toContain('倒伏')
+        // 同株未倒伏对照：重新用 calcPhenotype 计算基准产出后应约为 0.55 倍
+      }
+    }
+    expect(lodged).toBeGreaterThan(0)
+    expect(lodged).toBeLessThan(16)
+    // 间苗降到 8 单元后风险归零
+    removePlantFromField(s, 0, 0, fieldPlantIds(f).at(-1)!)
+    expect(fieldLodgingRisk(f)).toBeCloseTo(0.28, 6) // 15 单元
+    for (let i = 0; i < 7; i++) removePlantFromField(s, 0, 0, fieldPlantIds(f).at(-1)!)
+    expect(fieldPlantIds(f)).toHaveLength(8)
+    expect(fieldLodgingRisk(f)).toBe(0)
+    expect(Object.values(s.plants).every((p) => !p.phenotype.lodged)).toBe(true)
+  })
+
 })

@@ -8,6 +8,7 @@ import { effectiveFertility, pollenFertile } from '@/game/core/genetics'
 import { fieldPlantIds } from '@/game/core/plants'
 import type { PlantState } from '@/game/core/types'
 import AppIcon from './AppIcon.vue'
+import { fmtAmount } from '@/game/config/format'
 
 const game = useGameStore()
 const ui = useUiStore()
@@ -57,7 +58,7 @@ const hubPlants = computed<HubPlantRow[]>(() => {
       rows.push({
         id: p.id,
         name: `${sp.name} #${p.id}`,
-        sub: `(${f.x},${f.y}) 株位${(p.slotInField ?? 0) + 1} · 纯度 ${p.purity}% · 第 ${p.generation} 代 · ${
+        sub: `(${f.x},${f.y}) 单元位${(p.slotInField ?? 0) + 1} · 纯度 ${p.purity}% · 第 ${p.generation} 代 · ${
           p.stage === 'mature' ? '成熟' : '生长期'
         } · 株高 ${p.phenotype ? Math.round(p.phenotype.height) : '—'}cm`,
         blocked,
@@ -239,7 +240,7 @@ function pickFather(p: PlantState) {
             </button>
           </div>
           <p v-else class="empty">
-            还没有试验田——选一块空地建「试验田」（¥{{ TRIAL_BUILD_COST }}），在小区里做品比与单株选择。
+            还没有试验田——选一块空地建「试验田」（¥{{ fmtAmount(TRIAL_BUILD_COST) }}），在小区里做品比与单株选择。
           </p>
         </div>
         <p class="hub-tip">也可以直接点地图上的成熟作物 →「育种」，或点试验田 →「试验田」。</p>

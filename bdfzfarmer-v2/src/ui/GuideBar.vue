@@ -4,6 +4,7 @@ import { useGameStore } from '@/stores/game'
 import { useUiStore } from '@/stores/ui'
 import { GUIDE_TOTAL_REWARD } from '@/game/config/guide'
 import AppIcon from './AppIcon.vue'
+import { fmtAmount } from '@/game/config/format'
 
 const game = useGameStore()
 const ui = useUiStore()
@@ -15,7 +16,7 @@ const index = computed(() => game.guideIndex)
 function askSkip() {
   ui.ask({
     title: '跳过引导？',
-    text: `将直接进入任务模式，并一次性补发全部引导奖励：经费 ¥${GUIDE_TOTAL_REWARD.money}、种子袋 ×${GUIDE_TOTAL_REWARD.starterSeeds}、知识 ${GUIDE_TOTAL_REWARD.knowledge}。`,
+    text: `将直接进入任务模式，并一次性补发全部引导奖励：经费 ¥${fmtAmount(GUIDE_TOTAL_REWARD.money)}、种子袋 ×${GUIDE_TOTAL_REWARD.starterSeeds}、知识 ${GUIDE_TOTAL_REWARD.knowledge}。`,
     confirmText: '跳过并领奖',
     onConfirm: () => game.skipGuide(),
   })
@@ -44,13 +45,13 @@ function askSkip() {
       <div class="guide-rewards">
         <span class="reward-label">完成奖励</span>
         <span v-if="step.reward.money" class="reward reward-money">
-          <AppIcon name="coin" :size="15" /> +¥{{ step.reward.money }}
+          <AppIcon name="coin" :size="15" /> +¥{{ fmtAmount(step.reward.money) }}
         </span>
         <span v-if="step.reward.starterSeeds" class="reward reward-seed">
           <AppIcon name="seed" :size="15" /> 种子袋 ×{{ step.reward.starterSeeds }}
         </span>
         <span v-if="step.reward.knowledge" class="reward reward-know">
-          <AppIcon name="book" :size="15" /> 知识 +{{ step.reward.knowledge }}
+          <AppIcon name="book" :size="15" /> 知识 +{{ fmtAmount(step.reward.knowledge) }}
         </span>
       </div>
     </div>

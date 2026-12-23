@@ -11,7 +11,7 @@ function fresh() {
   s.tutorial.introDone = true
   s.tutorial.mode = 'task'
   s.tutorial.tasks.T1 = 'active'
-  s.money = 1000
+  s.money = 10_000_000
   s.lots[STARTER_LOT_ID]!.count = 2
   return s
 }
@@ -41,7 +41,6 @@ describe('任务进度 T1（建站 + 第一株成熟）', () => {
 
   it('T2：建试验田 → 小区播种 → 单株留种后可结算', () => {
     const s = fresh()
-    s.money = 1000
     expect(taskProgress(s, 'T2')!.ready).toBe(false)
     expect(buildTrial(s, 1, 0).ok).toBe(false) // 该格还没解锁
 

@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useRenderLoop } from '@tresjs/core'
 import type { CellInfo } from '@/game/core/state'
 import { getFrameTexture, getPriceTexture } from './canvasTex'
+import { fmtAmount } from '@/game/config/format'
 
 const props = defineProps<{
   cell: CellInfo
@@ -13,7 +14,7 @@ const props = defineProps<{
 
 const x = computed(() => props.cell.x * 2)
 const z = computed(() => props.cell.y * 2)
-const priceText = computed(() => `¥${props.cell.price}`)
+const priceText = computed(() => `¥${fmtAmount(props.cell.price)}`)
 const priceMap = computed(() => getPriceTexture(priceText.value, props.highlight ? '#f0a000' : '#b97a4a'))
 const frameMap = computed(() => getFrameTexture(props.highlight ? '#ffd45a' : '#ffffff'))
 

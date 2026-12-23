@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { useGameStore } from '@/stores/game'
 import { useUiStore } from '@/stores/ui'
 import AppIcon from './AppIcon.vue'
+import { fmtAmount, fmtRate } from '@/game/config/format'
 
 const game = useGameStore()
 const ui = useUiStore()
@@ -14,17 +15,6 @@ const freq = computed({
   set: (v: 'full' | 'lite' | 'off') => game.setDialogueFrequency(v),
 })
 
-function fmtRate(n: number): string {
-  if (n < 0.1) return n.toFixed(3)
-  if (n < 10) return n.toFixed(2)
-  return String(Math.round(n))
-}
-// v0.19 经济尺度更小：<10 显示 1 位小数，避免前期长期显示 ¥0 / 0 知识
-function fmtAmount(n: number): string {
-  if (n >= 100) return String(Math.floor(n))
-  const v = Math.round(n * 10) / 10
-  return Number.isInteger(v) ? String(v) : v.toFixed(1)
-}
 
 function toggleTask() {
   ui.taskOpen = !ui.taskOpen

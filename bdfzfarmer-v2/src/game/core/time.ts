@@ -1,11 +1,11 @@
 /**
  * 时间系统纯函数（设计文档 §6.14）
- * 游戏日与现实解耦；快进/略过等待收费 = max(1, ceil(跳过游戏天数 × 3)) money（v0.19 全尺度 ÷9）。
+ * 游戏日与现实解耦；快进/略过等待收费 = max(1000, ceil(跳过游戏天数 × 3000)) money（v0.20 全尺度 ×1000）。
  */
 
 export const DEFAULT_GAME_DAY_SECONDS = 600
-export const FAST_FORWARD_COST_PER_DAY = 3
-export const FAST_FORWARD_MIN_COST = 1
+export const FAST_FORWARD_COST_PER_DAY = 3000
+export const FAST_FORWARD_MIN_COST = 1000
 
 export function fastForwardCost(daysSkipped: number): number {
   if (!Number.isFinite(daysSkipped) || daysSkipped <= 0) return FAST_FORWARD_MIN_COST

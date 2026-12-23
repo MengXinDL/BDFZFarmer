@@ -50,16 +50,16 @@ describe('地价：多项式上涨 + 土地质量浮动', () => {
     for (let d = 0; d <= 30; d++) {
       const c = unlockBaseCost(d, 1)
       expect(c).toBeGreaterThan(prev)
-      expect(c).toBeCloseTo(1 + 1.3 * d + 0.44 * d * d, 10)
+      expect(c).toBeCloseTo(1000 + 1300 * d + 440 * d * d, 10)
       prev = c
     }
     // 二次增长而非指数爆炸：30 格基础价仍只有几千
-    expect(unlockBaseCost(30, 1)).toBeLessThan(5000)
+    expect(unlockBaseCost(30, 1)).toBeLessThan(5_000_000)
   })
 
   it('中心阶梯系数：第 2/3 个中心的地价更贵', () => {
     const d = 5
-    const b1 = 1 + 1.3 * d + 0.44 * d * d
+    const b1 = 1000 + 1300 * d + 440 * d * d
     expect(unlockBaseCost(d, 1)).toBeCloseTo(b1, 10)
     expect(unlockBaseCost(d, 2)).toBeCloseTo(b1 * 1.5, 10)
     expect(unlockBaseCost(d, 3)).toBeCloseTo(b1 * 2, 10)
@@ -78,10 +78,10 @@ describe('地价：多项式上涨 + 土地质量浮动', () => {
     expect(landQualityScore(1.5, 0.5)).toBeCloseTo(1, 5)
   })
 
-  it('unlockCost 按最近中心计算并取整到 1（v0.19 尺度）', () => {
+  it('unlockCost 按最近中心计算并取整到 1（v0.20 尺度）', () => {
     const c = unlockCost(1, 0, origin, 1.5, 0.5)
     expect(c % 1).toBe(0)
-    expect(c).toBe(4) // 2.3 × 1.6 = 3.68 → 4
+    expect(c).toBe(4384) // 2740 × 1.6 = 4384
     const far = unlockCost(10, 0, origin, 1.5, 0.5)
     expect(far).toBeGreaterThan(c)
     // 同样的相对位置，若中心在 (20,0) tier 2，价格用新中心距离与阶梯
@@ -110,7 +110,7 @@ describe('远方新中心', () => {
     const third = centerEstablishCost(15, 2)
     expect(second).toBeGreaterThan(near)
     expect(third).toBeGreaterThan(second)
-    expect(second).toBeCloseTo(round10((133 + 6.7 * 15 + 0.11 * 225) * 1.5), 10)
+    expect(second).toBeCloseTo(round10((133000 + 6700 * 15 + 110 * 225) * 1.5), 10)
   })
 
   it('真实坐标下的解锁价格与地形一致（陆地非零、均可负担范围内）', () => {
@@ -119,7 +119,7 @@ describe('远方新中心', () => {
       const m = getPosMoisture(2026, x, 0)
       const cost = unlockCost(x, 0, origin, t, m)
       expect(cost).toBeGreaterThan(0)
-      expect(cost).toBeLessThan(1000)
+      expect(cost).toBeLessThan(1_000_000)
     }
   })
 })

@@ -18,28 +18,30 @@ export type { Outbreak, OutbreakState }
 
 // ---------- 数值常量 ----------
 
-/** 建试验站费用（money；v0.19 全尺度 ÷9：原 120 → 13） */
-export const STATION_BUILD_COST = 13
-/** 试验站升级费用：原 100 × e^level 按 v0.19 尺度 ÷9（Lv1→2 约 30） */
+/** 建试验站费用（money；v0.20 全尺度 ×1000：13 → 13000） */
+export const STATION_BUILD_COST = 13000
+/** 试验站升级费用：v0.19 公式 ×1000（Lv1→2 约 30214） */
 export function stationUpgradeCost(level: number): number {
-  return Math.round((100 * Math.exp(level)) / 9)
+  return Math.round((100000 * Math.exp(level)) / 9)
 }
-/** 试验站每秒知识产出：原 0.08 × 2.8^(level-1) 按 v0.19 尺度 ÷9（Lv1 ≈ 0.0089/s，1 游戏日约 5.3 知识） */
+/** 试验站每秒知识产出：v0.19 公式 ×1000（Lv1 ≈ 8.89/s，1 游戏日约 5333 知识） */
 export function stationKnowledgePerSec(level: number): number {
-  return (0.08 / 9) * Math.pow(2.8, level - 1)
+  return (80 / 9) * Math.pow(2.8, level - 1)
 }
 
-// ---------- 普通农田：3×3 株位（一粒种子一株，可疏可密 / 间行） ----------
+// ---------- 普通农田：4×4 共 16 个播种单元（1 单元 = 1 万株麦子，满格 16 万株 ≈ 一亩） ----------
 
-/** 每格 3×3 共 9 个株位（每株一个独立植株对象，播种 1 粒长 1 株） */
-export const FIELD_SLOT_GRID = 3
+/** 每格 4×4 共 16 个单元（每单元一个独立植株对象，播种 1 粒长 1 单元） */
+export const FIELD_SLOT_GRID = 4
 export const FIELD_SLOTS = FIELD_SLOT_GRID * FIELD_SLOT_GRID
 
-/** 9 个株位在田格内的偏移与渲染缩放（让每株独立可见，满格仍是一小片田） */
+/** 16 个单元在田格内的偏移与渲染缩放（显示越多 = 种得越密；多种作物各自可见） */
 export const FIELD_SLOT_LAYOUT: ReadonlyArray<{ ox: number; oz: number; scale: number }> = (() => {
   const out: Array<{ ox: number; oz: number; scale: number }> = []
-  const coords = [-0.27, 0, 0.27]
-  const scales = [0.52, 0.46, 0.5, 0.47, 0.54, 0.48, 0.5, 0.45, 0.51]
+  const coords = [-0.31, -0.103, 0.103, 0.31]
+  const scales = [
+    0.5, 0.45, 0.48, 0.43, 0.44, 0.51, 0.43, 0.47, 0.48, 0.43, 0.5, 0.45, 0.43, 0.47, 0.46, 0.49,
+  ]
   let k = 0
   for (const oz of coords) {
     for (const ox of coords) {
@@ -52,22 +54,49 @@ export const FIELD_SLOT_LAYOUT: ReadonlyArray<{ ox: number; oz: number; scale: n
 /** 旧名兼容（v0.18 曾称“穴”）；等同于 FIELD_SLOT_LAYOUT */
 export const FIELD_HILL_LAYOUT = FIELD_SLOT_LAYOUT
 
-/** 稀疏/密植对病虫害的放大：1 株时 ×0.65，满 9 株 ×1.0（线性插值，体现疏密差异） */
+/** 稀疏/密植对病虫害的放大：1 单元时 ×0.65，满 16 单元 ×1.0（线性插值，体现疏密差异） */
 export const FIELD_DENSITY_MIN_FACTOR = 0.65
 /** 同格 2 个及以上品系（间行混种）时的病虫害压力系数（多样性屏障） */
 export const FIELD_DIVERSITY_PRESSURE_FACTOR = 0.75
 
-/** 某物种每个「一株」对象代表多少真实株（默认 1，如未来果树；大田密植作物配置为 10） */
+/** 倒伏：≤8 单元/亩（半格）不倒伏；超过后随密度线性上升，满 16 单元时单株倒伏概率 32% */
+export const FIELD_LODGING_SAFE_UNITS = 8
+export const FIELD_LODGING_MAX_RISK = 0.32
+/** 倒伏株的产出/产种折减 */
+export const FIELD_LODGING_YIELD_FACTOR = 0.55
+export const FIELD_LODGING_SEED_FACTOR = 0.6
+
+/** 某物种每个「一单元」对象代表多少真实株（v0.20：缺省 1000，如果树占千株麦子地；大田作物配置 10000） */
 export function plantsPerUnitOf(speciesId: string): number {
-  return getSpecies(speciesId).plantsPerUnit ?? 1
+  return getSpecies(speciesId).plantsPerUnit ?? 1000
 }
 
-/** 读某格全部非空株位植株 ID（按株位 0..8 顺序） */
+/** 本格当前倒伏风险（仅普通农田按播种密度计算；试验田/空地 0） */
+export function fieldLodgingRisk(field: FieldState | undefined): number {
+  if (!field || field.use !== 'crop') return 0
+  const n = fieldPlantCount(field)
+  if (n <= FIELD_LODGING_SAFE_UNITS) return 0
+  const t = (n - FIELD_LODGING_SAFE_UNITS) / (FIELD_SLOTS - FIELD_LODGING_SAFE_UNITS)
+  return Math.min(1, Math.max(0, t)) * FIELD_LODGING_MAX_RISK
+}
+
+/** 本格播种方式速览：稀植/常规/密植 + 单作/间行混种（供详情与选种器显示） */
+export function fieldSowingLabel(state: Pick<GameState, 'plants'>, field: FieldState | undefined): string {
+  if (!field || field.use !== 'crop') return '未播种'
+  const n = fieldPlantCount(field)
+  if (n <= 0) return '未播种'
+  const density = n <= 5 ? '稀植' : n <= 10 ? '常规' : '密植'
+  const varieties = fieldVarietyCount(state, field)
+  const pattern = varieties >= 2 ? `间行混种 ${varieties} 品系` : '单作品系'
+  return `${density} · ${pattern}（${n}/${FIELD_SLOTS} 单元/亩）`
+}
+
+/** 读某格全部非空株位植株 ID（按株位 0..15 顺序） */
 export function fieldPlantIds(field: FieldState | undefined): string[] {
   return fieldSlotIds(field).filter((x): x is string => !!x)
 }
 
-/** 读某格固定 9 株位（空位 null） */
+/** 读某格固定 16 株位（空位 null） */
 export function fieldSlotIds(field: FieldState | undefined): Array<string | null> {
   const slots: Array<string | null> = Array(FIELD_SLOTS).fill(null)
   if (!field) return slots
@@ -81,7 +110,7 @@ export function fieldSlotIds(field: FieldState | undefined): Array<string | null
   return slots
 }
 
-/** 本格已种株数（对象数，0..9） */
+/** 本格已种单元数（对象数，0..16） */
 export function fieldPlantCount(field: FieldState | undefined): number {
   return fieldPlantIds(field).length
 }
@@ -103,7 +132,7 @@ function writeFieldSlots(field: FieldState, slots: Array<string | null>): void {
   else delete field.plantId
 }
 
-/** 本格当量群体（真实株数 = Σ 各株所在物种 plantsPerUnit） */
+/** 本格当量群体（真实株数 = Σ 各单元所在物种 plantsPerUnit；16 单元麦子 = 16 万株/亩） */
 export function fieldPopulation(state: Pick<GameState, 'plants'>, field: FieldState): number {
   let n = 0
   for (const id of fieldPlantIds(field)) {
@@ -195,13 +224,24 @@ export function computePlantPhenotype(state: GameState, plant: PlantState): Phen
   }
   const lot = state.lots?.[plant.lotId]
   const isF1 = lot?.origin === 'cross' && lot.generation === 1
-  return calcPhenotype(species, plant.genotype, plant.individual, env, {
+  const ph = calcPhenotype(species, plant.genotype, plant.individual, env, {
     cytoplasm: plant.cytoplasm,
     transgenes: plant.transgenes,
     fertilityProb: plant.fertilityProb,
     purity: plant.purity,
     isF1,
   })
+  // 倒伏（v0.20）：普通农田过密（>8 单元/亩）提高倒伏风险，按个体确定性抽取
+  const risk = field && field.use === 'crop' && !plant.inTrial ? fieldLodgingRisk(field) : 0
+  ph.lodgingRisk = risk
+  if (risk > 0 && rngFor(state.worldSeed, 'lodging', plant.id)() < risk) {
+    ph.lodged = true
+    ph.yieldPerSec *= FIELD_LODGING_YIELD_FACTOR
+    ph.seedPerSec *= FIELD_LODGING_SEED_FACTOR
+    ph.appearance.heightScale *= 0.72
+    ph.labels = [...ph.labels, '倒伏']
+  }
+  return ph
 }
 
 /** 事件开始/结束时刷新所有植株的表型（含病虫害损失与外观） */
@@ -241,8 +281,9 @@ export interface PlantResult {
 }
 
 /**
- * 从品系批次取 1 粒种子种到指定浮岛格的一个株位（一粒种子长 1 株）。
- * slot 缺省时自动找第一个空株位；每格 3×3 共 9 个株位，可只种几株（疏）或种满（密）。
+ * 从品系批次取 1 粒种子种到指定浮岛格的一个单元位（一粒种子长 1 个单元）。
+ * slot 缺省时自动找第一个空位；每格 4×4 共 16 个单元（每单元 1 万株麦子，满格 16 万株≈一亩），
+ * 可只种几单元（稀）或种满（密）；超过 8 单元开始有倒伏风险。
  */
 export function plantFromLot(state: GameState, x: number, y: number, lotId: string, slot?: number): PlantResult {
   const field = state.fields[cellKey(x, y)]
@@ -253,7 +294,7 @@ export function plantFromLot(state: GameState, x: number, y: number, lotId: stri
   const slots = fieldSlotIds(field)
   const s = slot === undefined ? slots.indexOf(null) : slot
   if (s < 0 || s >= FIELD_SLOTS) {
-    return { ok: false, reason: `这格 ${FIELD_SLOTS} 个株位已满（可铲除单株或换一块岛）` }
+    return { ok: false, reason: `这格 ${FIELD_SLOTS} 个单元已满（可间苗/铲除单株或换一块岛）` }
   }
   if (slots[s]) return { ok: false, reason: '这个株位已经种了作物' }
   const lot: SeedLot | undefined = state.lots[lotId]

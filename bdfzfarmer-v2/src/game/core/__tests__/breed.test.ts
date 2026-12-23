@@ -57,8 +57,8 @@ function grow(s: GameState, plantId: string, accum = 3) {
 
 function fresh(): GameState {
   const s = createInitialState(7)
-  s.money = 2000
-  s.knowledge = 1000
+  s.money = 1_000_000
+  s.knowledge = 1_000_000
   addField(s, 1, 0)
   addField(s, 2, 0)
   addField(s, 3, 0)
@@ -126,7 +126,7 @@ describe('M3 自交留种', () => {
     expect(f1.generation).toBe(1)
     expect(f1.count).toBe(7)
     expect(f1.purity).toBeLessThan(100)
-    expect(s.knowledge).toBe(1000 - CROSS_KNOWLEDGE_COST)
+    expect(s.knowledge).toBe(1_000_000 - CROSS_KNOWLEDGE_COST)
 
     // F1 播下 → 成熟自交 → F2 分离
     plantFromLot(s, 3, 0, f1.id)
@@ -223,14 +223,14 @@ describe('M3 自交留种', () => {
 })
 
 describe('M3 试验田', () => {
-  it('建田扣 33、4 小区；升级扩到 8 小区扣 33（v0.19 尺度）', () => {
+  it('建田扣 3.3 万、4 小区；升级扩到 8 小区扣 3.33 万（v0.20 尺度）', () => {
     const s = fresh()
-    s.money = 20
+    s.money = TRIAL_BUILD_COST - 1
     expect(buildTrial(s, 0, 0).ok).toBe(false)
-    s.money = 100
+    s.money = TRIAL_BUILD_COST + 100_000
     const res = buildTrial(s, 0, 0)
     expect(res.ok).toBe(true)
-    expect(s.money).toBe(100 - TRIAL_BUILD_COST)
+    expect(s.money).toBe(100_000)
     const f = s.fields['0,0']!
     expect(f.use).toBe('trial')
     expect(f.trial!.level).toBe(1)
@@ -238,10 +238,10 @@ describe('M3 试验田', () => {
     expect(trialPlotCount(1)).toBe(4)
     const up = upgradeTrial(s, 0, 0)
     expect(up.ok).toBe(true)
-    expect(s.money).toBe(100 - TRIAL_BUILD_COST - trialUpgradeCost(1))
+    expect(s.money).toBe(100_000 - trialUpgradeCost(1))
     expect(f.trial!.level).toBe(2)
     expect(f.trial!.plots).toHaveLength(8)
-    expect(trialUpgradeCost(2)).toBe(67)
+    expect(trialUpgradeCost(2)).toBe(66667)
   })
 
   it('小区播种 3 株、逐株个体不同、不产经费、成熟可单株留种', () => {

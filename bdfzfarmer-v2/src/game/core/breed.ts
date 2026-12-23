@@ -22,10 +22,10 @@ import type { GameState } from './state'
 
 // ---------- 数值常量 ----------
 
-/** 杂交 / 回交每次消耗的知识（v0.19 全尺度 ÷9：原 20 → 2） */
-export const CROSS_KNOWLEDGE_COST = 2
-/** 建试验田费用（v0.19 全尺度 ÷9：原 300 → 33） */
-export const TRIAL_BUILD_COST = 33
+/** 杂交 / 回交每次消耗的知识（v0.20 全尺度 ×1000：2 → 2000） */
+export const CROSS_KNOWLEDGE_COST = 2000
+/** 建试验田费用（v0.20 全尺度 ×1000：33 → 33000） */
+export const TRIAL_BUILD_COST = 33000
 /** 试验田每小区播种株数 */
 export const TRIAL_PLANTS_PER_PLOT = 3
 
@@ -34,9 +34,9 @@ export function trialPlotCount(level: number): number {
   return 4 * Math.pow(2, Math.max(1, level) - 1)
 }
 
-/** 试验田升级费用：原 300 × 2^(level-1) 按 v0.19 尺度 ÷9（Lv1→2 约 33，Lv2→3 约 67） */
+/** 试验田升级费用：v0.19 公式 ×1000（Lv1→2 约 33333，Lv2→3 约 66667） */
 export function trialUpgradeCost(level: number): number {
-  return Math.round((300 * Math.pow(2, Math.max(1, level) - 1)) / 9)
+  return Math.round((300000 * Math.pow(2, Math.max(1, level) - 1)) / 9)
 }
 
 function makePlots(n: number, from = 0): TrialPlot[] {

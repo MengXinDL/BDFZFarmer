@@ -11,8 +11,8 @@ import type { OutbreakState, PlantState, SeedLot, TrialState } from './types'
 import { GUIDE_STEPS, GUIDE_TOTAL_REWARD, type GuideStepId, type Reward } from '@/game/config/guide'
 import { makeWildFoxtailLot, STARTER_LOT_ID } from './lots'
 
-/** 当前经济尺度版本（v0.19 全比例缩放 + 一粒一株） */
-export const ECONOMY_VERSION = 2
+/** 当前经济尺度版本（v0.20：每亩 16 单元 × 1 万株，货币/知识类相对 v0.19 ×1000） */
+export const ECONOMY_VERSION = 3
 
 export function emptyOutbreak(): OutbreakState {
   return { pest: null, disease: null }
@@ -40,7 +40,7 @@ export interface FieldState {
   use: 'empty' | 'crop' | 'station' | 'lab' | 'trial'
   /** use==='crop' 时本格第一株 ID（兼容字段，取 plantIds 首个非空） */
   plantId?: string
-  /** use==='crop' 时 3×3 共 9 个株位：空位为 null（一粒种子一株，可疏可密/间行） */
+  /** use==='crop' 时 4×4 共 16 个单元位：空位为 null（一粒种子一单元=1万株麦子，满格16万株≈一亩） */
   plantIds?: (string | null)[]
   /** use==='station' 时试验站等级 */
   stationLevel?: number
@@ -77,7 +77,7 @@ export interface GameState {
   knowledge: number
   /** 引导发的狗尾草种子袋数量（与 lot-0 的 count 保持同步） */
   starterSeeds: number
-  /** 经济/种子尺度版本：v0.19 起为 2（货币知识 ÷9、种子粒数 ×9、每株收入按当量缩放） */
+  /** 经济尺度版本：v0.19=2（÷9），v0.20=3（相对 v2 钱/知识/产出 ×1000、每格 16 单元/亩） */
   economyVersion?: number
   /** 品系/种子批次库（M2 起种子是真正的 SeedLot） */
   lots: Record<string, SeedLot>
@@ -136,15 +136,15 @@ export function createInitialState(worldSeed = 2026): GameState {
   >
   // 种子库初始有 1 粒野生狗尾草种子（设计文档：种子库只有 1 份野生品系）
   const starterLot = makeWildFoxtailLot()
-  // v0.19：1 粒种子 = 1 株（对象），初始给 9 粒刚好种满一格 3×3 株位
-  starterLot.count = 9
+  // v0.20：1 粒种子 = 1 个播种单元（1 万株），初始给 16 粒刚好种满一格 4×4 单元（一亩）
+  starterLot.count = 16
   return {
     version: 2,
     economyVersion: ECONOMY_VERSION,
     worldSeed,
     money: 0,
     knowledge: 0,
-    starterSeeds: 9,
+    starterSeeds: 16,
     lots: { [STARTER_LOT_ID]: starterLot },
     plants: {},
     outbreak: emptyOutbreak(),

@@ -82,10 +82,10 @@ describe('引导配置与奖励', () => {
     expect(nextGuideStep('buy-neighbor')).toBeNull()
   })
 
-  it('引导总奖励 = 经费 36 + 种子袋 27 + 知识 11（v0.19 尺度）', () => {
+  it('引导总奖励 = 经费 3.6 万 + 种子袋 27 + 知识 1.1 万（v0.20 尺度）', () => {
     expect(GUIDE_TOTAL_REWARD).toEqual({
-      money: 36,
-      knowledge: 11,
+      money: 36000,
+      knowledge: 11000,
       starterSeeds: 27,
       fastForwardTickets: 0,
     })
@@ -95,14 +95,14 @@ describe('引导配置与奖励', () => {
     const s = createInitialState()
     s.tutorial.guideRewarded = ['pan', 'zoom']
     const rest = remainingGuideReward(s.tutorial)
-    expect(rest.money).toBe(24)
+    expect(rest.money).toBe(24000)
     expect(rest.starterSeeds).toBe(27)
-    expect(rest.knowledge).toBe(11)
+    expect(rest.knowledge).toBe(11000)
     grantReward(s, rest)
-    expect(s.money).toBe(24)
-    expect(s.starterSeeds).toBe(36) // 初始 9 粒 + 引导奖励 27 粒
-    expect(s.knowledge).toBe(11)
-    expect(s.lots['lot-0']!.count).toBe(36)
+    expect(s.money).toBe(24000)
+    expect(s.starterSeeds).toBe(43) // 初始 16 粒 + 引导奖励 27 粒
+    expect(s.knowledge).toBe(11000)
+    expect(s.lots['lot-0']!.count).toBe(43)
   })
 })
 

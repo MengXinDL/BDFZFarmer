@@ -7,6 +7,7 @@ import { plotLabel } from '@/game/core/breed'
 import { cellKey } from '@/game/core/state'
 import type { PlantState } from '@/game/core/types'
 import AppIcon from './AppIcon.vue'
+import { fmtRate } from '@/game/config/format'
 
 const game = useGameStore()
 const ui = useUiStore()
@@ -211,7 +212,7 @@ function sow(plotIndex: number) {
           <line x1="30" y1="10" x2="30" y2="128" stroke="#cba97c" stroke-width="1.2" />
           <text x="170" y="145" text-anchor="middle" class="ax">株高 {{ scatter.minH.toFixed(0) }}–{{ scatter.maxH.toFixed(0) }} cm</text>
           <text x="6" y="70" text-anchor="middle" transform="rotate(-90 6 70)" class="ax">
-            测产 {{ scatter.minY.toFixed(2) }}–{{ scatter.maxY.toFixed(2) }}
+            测产 {{ fmtRate(scatter.minY) }}–{{ fmtRate(scatter.maxY) }}
           </text>
           <circle
             v-for="d in scatter.dots"
@@ -233,7 +234,7 @@ function sow(plotIndex: number) {
           <b>{{ plantTag(picked) }} · {{ getSpecies(picked.speciesId).name }}</b>
           <span>
             纯度 {{ picked.purity }}% · {{ stageShort(picked) }} {{ Math.floor(picked.growth * 100) }}% ·
-            株高 {{ picked.phenotype.height.toFixed(1) }}cm · 测产 ¥{{ picked.phenotype.yieldPerSec.toFixed(3) }}/秒 ·
+            株高 {{ picked.phenotype.height.toFixed(1) }}cm · 测产 ¥{{ fmtRate(picked.phenotype.yieldPerSec) }}/秒 ·
             种子累积 {{ picked.seedAccum.toFixed(1) }}
           </span>
         </div>

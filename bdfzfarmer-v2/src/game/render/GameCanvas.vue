@@ -15,7 +15,9 @@ import GuideRing from './GuideRing.vue'
 import CropMesh from './CropMesh.vue'
 import StationMesh from './StationMesh.vue'
 import TrialMesh from './TrialMesh.vue'
+import AggregateLayer from './AggregateLayer.vue'
 import { trialPlantOffset } from '@/game/core/breed'
+import { AGGREGATE_ZOOM } from '@/game/core/aggregate'
 import { FIELD_SLOT_LAYOUT, fieldHasPlants, fieldSlotIds } from '@/game/core/plants'
 
 const game = useGameStore()
@@ -44,6 +46,9 @@ function colorOf(landType: number): number {
 function slotAt(slot: number) {
   return FIELD_SLOT_LAYOUT[slot] ?? { ox: 0, oz: 0, scale: 0.5 }
 }
+
+/** 缩略聚合模式：镜头拉远时不画精确植株，改为同作物相连地块的框 + 图标 */
+const aggregateMode = computed(() => ui.zoom < AGGREGATE_ZOOM)
 
 const ownedSelected = computed(() => {
   const s = ui.selected
@@ -74,11 +79,11 @@ const ownedSelected = computed(() => {
 
       <!-- M2：作物与试验站 -->
       <template v-for="f in game.ownedFields" :key="`obj-${f.x},${f.y}`">
-        <!-- 普通农田：3×3 共 9 个株位，一粒种子长 1 株（空位不渲染；稀疏/间行一目了然） -->
+        <!-- 普通农田：4×4 共 16 个单元位，一粒种子长 1 单元（满格 16 万株≈一亩；空位不渲染，越多越密） -->
         <template v-if="f.use === 'crop' && fieldHasPlants(f)">
           <template v-for="(pid, slot) in fieldSlotIds(f)" :key="`crop-${f.x},${f.y}-${slot}`">
             <CropMesh
-              v-if="pid && game.plants[pid]"
+              v-if="!aggregateMode && pid && game.plants[pid]"
               :plant="game.plants[pid]!"
               :x="f.x"
               :y="f.y"
@@ -98,7 +103,7 @@ const ownedSelected = computed(() => {
           <template v-for="p in f.trial.plots" :key="`plot-${f.x},${f.y}-${p.index}`">
             <template v-for="(pid, slot) in p.plantIds" :key="pid">
               <CropMesh
-                v-if="game.plants[pid]"
+                v-if="!aggregateMode && game.plants[pid]"
                 :plant="game.plants[pid]!"
                 :x="f.x"
                 :y="f.y"
@@ -110,6 +115,9 @@ const ownedSelected = computed(() => {
           </template>
         </template>
       </template>
+
+      <!-- 缩略视图：相连且同作物的地块 → 一个框 + 作物类型图标（试验田同样处理；实验室挂在试验田中间） -->
+      <AggregateLayer v-if="aggregateMode" />
 
       <GhostTile
         v-for="c in game.frontierInfos"

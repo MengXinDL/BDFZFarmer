@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useGameStore } from '@/stores/game'
 import { useUiStore } from '@/stores/ui'
 import { getSpecies } from '@/game/config/species'
@@ -17,6 +17,18 @@ const guided = computed(() => game.tutorial.mode === 'guided')
 const pickerField = computed(() => (picker.value ? game.fields[cellKey(picker.value.x, picker.value.y)] : undefined))
 const filled = computed(() => (picker.value && picker.value.plotIndex === undefined ? fieldPlantIds(pickerField.value).length : 0))
 const freeSlots = computed(() => (picker.value && picker.value.plotIndex === undefined ? Math.max(0, FIELD_SLOTS - filled.value) : 0))
+// v0.20：每亩（一格）播种量可调——稀植 6 / 常规 10 / 密植 16 单元（1 单元=1 万株麦子，满 16 万株≈一亩）
+const PRESETS = [
+  { units: 6, name: '稀植', hint: '6 单元·6 万株/亩' },
+  { units: 10, name: '常规', hint: '10 单元·10 万株/亩' },
+  { units: 16, name: '密植', hint: '16 单元·16 万株/亩' },
+] as const
+const targetUnits = ref(16)
+const targetCount = computed(() => {
+  if (!picker.value || picker.value.plotIndex !== undefined) return 0
+  return Math.min(freeSlots.value, Math.max(0, targetUnits.value - filled.value))
+})
+const guidingText = computed(() => (targetUnits.value >= FIELD_SLOTS ? '种满' : `播到${targetUnits.value}单元`))
 const originLabel: Record<string, string> = {
   self: '自交后代',
   cross: '杂交后代',
@@ -42,7 +54,7 @@ function plant(lotId: string) {
   const p = picker.value
   if (!p) return
   if (p.plotIndex === undefined && freeSlots.value <= 0) {
-    ui.toast('本格 9 个株位已满（可铲除或换一块岛）', 'warn')
+    ui.toast(`本格 ${FIELD_SLOTS} 个单元已满（可间苗/铲除或换一块岛）`, 'warn')
     ui.closeSeedPicker()
     return
   }
@@ -69,14 +81,21 @@ function fill(lotId: string) {
   if (!p || p.plotIndex !== undefined) return
   const lot = lots.value.find((l) => l.id === lotId)
   if (!lot) return
-  const n = Math.min(lot.count, freeSlots.value)
+  const n = Math.min(lot.count, freeSlots.value, targetCount.value)
   if (n <= 0) {
-    ui.toast(freeSlots.value <= 0 ? '本格 9 个株位已满' : '这份种子用完了', 'warn')
+    ui.toast(
+      freeSlots.value <= 0
+        ? `本格 ${FIELD_SLOTS} 个单元已满`
+        : filled.value >= targetUnits.value
+          ? `本格已达播种方案 ${targetUnits.value} 单元（可点种子单粒补种）`
+          : '这份种子用完了',
+      'warn',
+    )
     return
   }
   const res = game.sowMany(p.x, p.y, lotId, n)
   if (!res.ok) ui.toast(res.reason ?? '播不下去', 'warn')
-  else if (freeSlots.value <= 0) ui.closeSeedPicker()
+  else if (freeSlots.value <= 0 || lot.count <= 0 || filled.value >= targetUnits.value) ui.closeSeedPicker()
 }
 
 function close() {
@@ -93,7 +112,7 @@ function close() {
           <template v-if="picker.plotIndex !== undefined">
             选一份种子 · 试验田 {{ plotLabel(picker.plotIndex) }} 小区
           </template>
-          <template v-else>播种 · ({{ picker.x }}, {{ picker.y }}) · 株位 {{ filled }}/{{ FIELD_SLOTS }}</template>
+          <template v-else>播种 · ({{ picker.x }}, {{ picker.y }}) · 单元 {{ filled }}/{{ FIELD_SLOTS }}（每亩）</template>
         </div>
         <button class="close" type="button" aria-label="关闭选种" @click="close">
           <AppIcon name="close" :size="14" />
@@ -104,9 +123,25 @@ function close() {
           小区播 3 株（不足 3 粒按现有粒数）；试验田不产经费，只出数据与留种材料。
         </template>
         <template v-else>
-          一粒种子长 1 株：本格 3×3 共 {{ FIELD_SLOTS }} 个株位（还剩 {{ freeSlots }} 个空位）。点种子播 1 株可连续点；「种满」按空位一次播完（逐粒扣种）——疏密与间行都会影响病虫害压力。
+          1 粒种子 = 1 个播种单元（麦子 1 单元 = 1 万株；每格 4×4 共 {{ FIELD_SLOTS }} 单元，满格 16 万株 ≈ 一亩，还剩 {{ freeSlots }} 个单元）。
+          点种子播 1 单元可连续点；先选每亩播种量再按「播到方案」一次播完（逐粒扣种）——过密（>8 单元）会提高倒伏率，也会放大病虫害。
         </template>
       </p>
+      <div v-if="picker.plotIndex === undefined" class="density-row" role="group" aria-label="每亩播种量">
+        <span class="density-label">每亩播种量</span>
+        <button
+          v-for="pr in PRESETS"
+          :key="pr.units"
+          class="density-btn"
+          :class="{ active: targetUnits === pr.units }"
+          type="button"
+          :title="pr.hint"
+          @click="targetUnits = pr.units"
+        >
+          {{ pr.name }} {{ pr.units }} 单元
+        </button>
+        <span class="density-now">已播 {{ filled }} · 将播 {{ targetCount }}</span>
+      </div>
 
       <div v-if="lots.length" class="lot-list">
         <div v-for="lot in lots" :key="lot.id" class="lot-row">
@@ -126,8 +161,8 @@ function close() {
               </span>
               <span class="lot-line2">
                 {{ originLabel[lot.origin] ?? lot.origin }} · 第 {{ lot.generation }} 代 · 约
-                {{ getSpecies(lot.speciesId).base.growthDays }} 游戏日成熟 · 每株当量
-                {{ getSpecies(lot.speciesId).plantsPerUnit ?? 1 }} 株
+                {{ getSpecies(lot.speciesId).base.growthDays }} 游戏日成熟 · 每单元约
+                {{ getSpecies(lot.speciesId).plantsPerUnit ?? 1000 }} 株
               </span>
             </span>
             <span class="lot-count">×{{ lot.count }}</span>
@@ -137,17 +172,17 @@ function close() {
             class="lot-fill"
             type="button"
             :disabled="guided || lot.count <= 0 || freeSlots <= 0"
-            :title="guided ? '引导期先亲手种 1 株' : `按空位一次播满（最多 ${Math.min(lot.count, freeSlots)} 粒）`"
+            :title="guided ? '引导期先亲手种 1 单元' : `按每亩方案播到 ${targetUnits} 单元（本次 ${Math.min(lot.count, targetCount)} 粒，逐粒扣种）`"
             @click="fill(lot.id)"
           >
-            <span>种满</span>
-            <b>×{{ Math.min(lot.count, freeSlots) }}</b>
+            <span>{{ guidingText }}</span>
+            <b>×{{ Math.min(lot.count, targetCount) }}</b>
           </button>
         </div>
       </div>
       <div v-else class="empty">还没有任何种子</div>
       <button v-if="picker.plotIndex === undefined" class="done-btn" type="button" @click="close">
-        完成 · 本格 {{ filled }}/{{ FIELD_SLOTS }} 株位
+        完成 · 本格 {{ filled }}/{{ FIELD_SLOTS }} 单元/亩
       </button>
     </section>
   </div>
@@ -248,6 +283,44 @@ function close() {
 .lot-fill:not(:disabled):active {
   transform: translateY(2px);
   box-shadow: 0 1px 0 #2c731b;
+}
+.density-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 10px;
+  padding: 7px 8px;
+  border-radius: 12px;
+  border: 1.5px dashed rgba(182, 120, 64, 0.4);
+  background: rgba(255, 248, 230, 0.75);
+}
+.density-label {
+  font-size: 11px;
+  font-weight: 900;
+  color: var(--brown-700);
+}
+.density-btn {
+  padding: 4px 8px;
+  border-radius: 9px;
+  border: 1.5px solid #d8b384;
+  background: #fffdf7;
+  color: var(--brown-800);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.density-btn.active {
+  border-color: #4f9e2c;
+  background: linear-gradient(180deg, #d9f5bf, #b7e68f);
+  color: #24520f;
+}
+.density-now {
+  margin-left: auto;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--brown-600, #8a6a48);
 }
 .done-btn {
   display: block;

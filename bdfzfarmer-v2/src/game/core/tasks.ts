@@ -21,9 +21,9 @@ export interface TaskProgress {
 
 /** 当前可结算任务的奖励（与任务面板文案保持一致） */
 export const TASK_REWARDS: Partial<Record<TaskId, Reward>> = {
-  // v0.19 全尺度 ÷9（原知识 200 / 经费 500）
-  T1: { knowledge: 22 },
-  T2: { money: 56 },
+  // v0.20 全尺度 ×1000（v0.19 的 22 / 56）
+  T1: { knowledge: 22000 },
+  T2: { money: 56000 },
 }
 
 /** 任务链：完成一个后解锁下一个 */

@@ -5,7 +5,7 @@
  */
 import { ECONOMY_VERSION, createInitialState, type GameState } from './state'
 import { STARTER_LOT_ID } from './lots'
-import { FIELD_SLOTS, computePlantPhenotype } from './plants'
+import { FIELD_SLOTS, computePlantPhenotype, fieldSlotIds } from './plants'
 import { cloneGenotype } from './genetics'
 import { makeIndividual } from './individual'
 
@@ -16,83 +16,111 @@ export function serialize(state: GameState): string {
 }
 
 /**
- * v0.18 → v0.19 迁移（全尺度缩放 + 一粒一株）：
- * - 货币/知识 ÷9；种子粒数 ×9；植物自身 seedAccum / earned ÷9
- * - 旧普通农田「1 个群体对象（90 株当量）」拆成 3×3 共 9 株（每株当量 10 株），
- *   原植株保留在中心株位（4 号），其余 8 株克隆基因型并各带独立个体差异；总产出保持等价
- * - 试验田植株不拆（原本就是 3 株/小区），只缩放 seedAccum
- * 幂等：仅 economyVersion 缺失/过旧时调用一次。
+ * 经济/株位尺度迁移（幂等，按 fromVersion 逐步升级）：
+ * - v0.18 → v0.19（version < 2）：货币/知识 ÷9；种子粒数 ×9；植物 seedAccum/earned ÷9；
+ *   旧单株田（1 个群体对象=90 株当量）拆成 3×3 共 9 株（中心 4 号保留原株，其余克隆）。
+ * - v0.19 → v0.20（version < 3）：货币/知识/植株 earned（及表型产出）×1000（麦子为基本单位）：
+ *   每格 9 株位扩成 4×4 共 16 个单元位（1 单元 = 1 万株麦子，满格 16 万株≈一亩）；
+ *   种子仍是「1 粒 = 1 个播种单元」，粒数与 seedAccum 不变（种子经济不膨胀）。
  */
-export function migrateEconomy(state: GameState): void {
-  // 1) 货币 / 知识 ÷9
-  state.money = Math.round((state.money / 9) * 100) / 100
-  state.knowledge = Math.round((state.knowledge / 9) * 100) / 100
-
-  // 2) 种子粒数 ×9（含试验田独立种子池）
-  for (const lot of Object.values(state.lots)) lot.count = Math.round(lot.count * 9)
-  for (const f of Object.values(state.fields)) {
-    if (f.use !== 'trial' || !f.trial?.pool) continue
-    for (const entry of f.trial.pool) entry.count = Math.round(entry.count * 9)
-  }
-  const starter = state.lots[STARTER_LOT_ID]
-  state.starterSeeds = starter
-    ? starter.count
-    : Math.round((state.starterSeeds ?? 0) * 9)
-
-  // 3) 植物历史累积（原为 90 株群体尺度）÷9
-  for (const p of Object.values(state.plants)) {
-    p.seedAccum = (p.seedAccum ?? 0) / 9
-    p.earned = (p.earned ?? 0) / 9
-  }
-
-  // 4) 旧普通农田单株对象 → 9 个株位（中心保留原株，其余克隆）
+export function migrateEconomy(state: GameState, fromVersion?: number): void {
+  const from = fromVersion ?? state.economyVersion ?? 0
+  if (from >= ECONOMY_VERSION) return
   if (!state.seq) state.seq = { plant: 0, lot: 0, culture: 0, field: 0 }
-  for (const field of Object.values(state.fields)) {
-    if (field.use !== 'crop') {
-      delete field.plantIds
-      delete field.plantId
-      continue
+
+  if (from < 2) {
+    // 1) 货币 / 知识 ÷9
+    state.money = Math.round((state.money / 9) * 100) / 100
+    state.knowledge = Math.round((state.knowledge / 9) * 100) / 100
+
+    // 2) 种子粒数 ×9（含试验田独立种子池）
+    for (const lot of Object.values(state.lots)) lot.count = Math.round(lot.count * 9)
+    for (const f of Object.values(state.fields)) {
+      if (f.use !== 'trial' || !f.trial?.pool) continue
+      for (const entry of f.trial.pool) entry.count = Math.round(entry.count * 9)
     }
-    if (Array.isArray(field.plantIds)) continue
-    const oldId = field.plantId
-    const old = oldId ? state.plants[oldId] : undefined
-    if (!old) {
-      field.use = 'empty'
-      delete field.plantId
-      delete field.plantIds
-      continue
+    const starter = state.lots[STARTER_LOT_ID]
+    state.starterSeeds = starter
+      ? starter.count
+      : Math.round((state.starterSeeds ?? 0) * 9)
+
+    // 3) 植物历史累积（原为 90 株群体尺度）÷9
+    for (const p of Object.values(state.plants)) {
+      p.seedAccum = (p.seedAccum ?? 0) / 9
+      p.earned = (p.earned ?? 0) / 9
     }
-    const slots: Array<string | null> = Array(FIELD_SLOTS).fill(null)
-    const center = 4
-    old.slotInField = center
-    old.x = field.x
-    old.y = field.y
-    slots[center] = old.id
-    for (let sIdx = 0; sIdx < FIELD_SLOTS; sIdx++) {
-      if (sIdx === center) continue
-      state.seq.plant += 1
-      const id = `p${state.seq.plant}`
-      const clone = {
-        ...old,
-        id,
-        genotype: cloneGenotype(old.genotype),
-        transgenes: old.transgenes.map((t) => ({ ...t })),
-        individual: makeIndividual(state.worldSeed, id),
-        earned: 0,
-        seedAccum: old.seedAccum,
-        seedHarvested: old.seedHarvested,
-        slotInField: sIdx,
-        x: field.x,
-        y: field.y,
-      } as typeof old
-      state.plants[id] = clone
-      slots[sIdx] = id
+
+    // 4) 旧普通农田单株对象 → 9 个株位（中心保留原株，其余克隆）
+    for (const field of Object.values(state.fields)) {
+      if (field.use !== 'crop') {
+        delete field.plantIds
+        delete field.plantId
+        continue
+      }
+      if (Array.isArray(field.plantIds)) continue
+      const oldId = field.plantId
+      const old = oldId ? state.plants[oldId] : undefined
+      if (!old) {
+        field.use = 'empty'
+        delete field.plantId
+        delete field.plantIds
+        continue
+      }
+      const slots: Array<string | null> = Array(9).fill(null)
+      const center = 4
+      old.slotInField = center
+      old.x = field.x
+      old.y = field.y
+      slots[center] = old.id
+      for (let sIdx = 0; sIdx < 9; sIdx++) {
+        if (sIdx === center) continue
+        state.seq.plant += 1
+        const id = `p${state.seq.plant}`
+        const clone = {
+          ...old,
+          id,
+          genotype: cloneGenotype(old.genotype),
+          transgenes: old.transgenes.map((t) => ({ ...t })),
+          individual: makeIndividual(state.worldSeed, id),
+          earned: 0,
+          seedAccum: old.seedAccum,
+          seedHarvested: old.seedHarvested,
+          slotInField: sIdx,
+          x: field.x,
+          y: field.y,
+        } as typeof old
+        state.plants[id] = clone
+        slots[sIdx] = id
+      }
+      field.plantIds = slots
+      field.plantId = slots.find((x): x is string => !!x)
     }
-    field.plantIds = slots
-    field.plantId = slots.find((x): x is string => !!x)
+    state.economyVersion = 2
   }
 
-  // 5) 按新物种数值 + 当量重新计算表型
+  if (from < 3) {
+    // 1) 货币 / 知识 / 植株已产经费 ×1000（产量表型在末尾按新物种数值重算）
+    state.money = Math.round(state.money * 1000 * 100) / 100
+    state.knowledge = Math.round(state.knowledge * 1000 * 100) / 100
+    for (const p of Object.values(state.plants)) {
+      p.earned = Math.round((p.earned ?? 0) * 1000 * 100) / 100
+    }
+
+    // 2) 普通农田株位扩成 4×4 共 16 个单元位（旧 9 株位保留在原序号，空位补 null）
+    for (const field of Object.values(state.fields)) {
+      if (field.use !== 'crop') continue
+      const slots = fieldSlotIds(field)
+      if (!Array.isArray(field.plantIds) || field.plantIds.length !== FIELD_SLOTS) {
+        field.plantIds = slots
+        const first = slots.find((x): x is string => !!x)
+        if (first) field.plantId = first
+        else delete field.plantId
+      }
+    }
+    state.economyVersion = 3
+  }
+
+  // 按新物种数值 + 当量重新计算表型（倒伏等也一并刷新）
   for (const p of Object.values(state.plants)) {
     if (p.stage === 'dead') continue
     p.phenotype = computePlantPhenotype(state, p)
@@ -128,7 +156,9 @@ export function parseSave(raw: string): GameState | null {
       settings: { ...base.settings, ...(data.settings ?? {}) },
       seq: { ...base.seq, ...(data.seq ?? {}) },
     } as GameState
-    if (data.economyVersion !== ECONOMY_VERSION) migrateEconomy(merged)
+    if (data.economyVersion !== ECONOMY_VERSION) {
+      migrateEconomy(merged, typeof data.economyVersion === 'number' ? data.economyVersion : 0)
+    }
     return merged
   } catch {
     return null
