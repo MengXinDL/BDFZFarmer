@@ -33,7 +33,7 @@ function onKeydown(e: KeyboardEvent) {
       ui.closeSeedPicker()
       return
     }
-    if (ui.breedPlantId) {
+    if (ui.breedPlantId || ui.breedHub) {
       ui.closeBreed()
       return
     }

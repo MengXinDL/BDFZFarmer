@@ -34,6 +34,10 @@ import {
   type PlantResult,
 } from '@/game/core/plants'
 import { getSpecies } from '@/game/config/species'
+import {
+  OFFLINE_FULL_SPEED_SECONDS,
+  offlineEffectiveSeconds,
+} from '@/game/core/time'
 import { NEXT_TASK, TASK_REWARDS, taskProgress } from '@/game/core/tasks'
 import {
   backcrossPlantLots,
@@ -458,7 +462,8 @@ export const useGameStore = defineStore('game', {
     },
 
     /**
-     * 进入页面时结算离线时段：封顶 4 小时、不乘倍速、不产知识（知识只在线产出）。
+     * 进入页面时结算离线时段（v0.16）：前 4 小时全速；之后收益速率指数减慢，
+     * 可长时间挂机（等效结算时长渐近约 12 小时，不乘倍速、不产知识）。
      * 离线照常推进作物生长/成熟与经费产出。
      */
     settleOffline(): void {
@@ -468,14 +473,18 @@ export const useGameStore = defineStore('game', {
       if (!this.tutorial.introDone) return
       const dtReal = Math.max(0, (now - last) / 1000)
       if (dtReal < 30) return
-      const capped = Math.min(dtReal, 4 * 3600)
-      const summary = advanceGame(this.$state as GameState, capped, { offline: true })
+      const effective = offlineEffectiveSeconds(dtReal)
+      const summary = advanceGame(this.$state as GameState, effective, { offline: true })
       const ui = useUiStore()
       if (summary.moneyGained >= 1 || summary.matured.length) {
         const parts: string[] = []
         if (summary.moneyGained >= 1) parts.push(`+¥${Math.floor(summary.moneyGained)}`)
         if (summary.matured.length) parts.push(`${summary.matured.length} 株成熟`)
-        ui.toast(`离线 ${formatSpan(capped)}：${parts.join(' · ')}（离线不产知识）`, 'info')
+        const spanText =
+          dtReal > OFFLINE_FULL_SPEED_SECONDS
+            ? `离线 ${formatSpan(dtReal)}（速率已减慢 · 等效 ${formatSpan(effective)}）`
+            : `离线 ${formatSpan(dtReal)}`
+        ui.toast(`${spanText}：${parts.join(' · ')}（离线不产知识）`, 'info')
       }
       this.persist()
     },

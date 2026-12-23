@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { fastForwardCost, gameDaysToRealSeconds, realSecondsToGameDays, SCENE_TIME_SCALE } from '@/game/core/time'
+import {
+  fastForwardCost,
+  gameDaysToRealSeconds,
+  OFFLINE_EFFECTIVE_CAP_SECONDS,
+  OFFLINE_FULL_SPEED_SECONDS,
+  offlineEffectiveSeconds,
+  offlineRateFactor,
+  realSecondsToGameDays,
+  SCENE_TIME_SCALE,
+} from '@/game/core/time'
 
 describe('时间系统', () => {
   it('快进收费 = max(5, ceil(跳过天数 × 25))', () => {
@@ -33,5 +42,36 @@ describe('时间系统', () => {
   it('非法输入安全返回', () => {
     expect(realSecondsToGameDays(100, 0)).toBe(0)
     expect(gameDaysToRealSeconds(1, 600, 0)).toBe(Infinity)
+  })
+
+  it('离线结算：4 小时内全速，之后速率指数减慢（长时间可挂但越来越慢）', () => {
+    const H = 3600
+    // 非法/极短
+    expect(offlineEffectiveSeconds(0)).toBe(0)
+    expect(offlineEffectiveSeconds(-10)).toBe(0)
+    expect(offlineEffectiveSeconds(Number.NaN)).toBe(0)
+    // 4h 内 1:1
+    expect(offlineEffectiveSeconds(30)).toBe(30)
+    expect(offlineEffectiveSeconds(OFFLINE_FULL_SPEED_SECONDS)).toBe(OFFLINE_FULL_SPEED_SECONDS)
+    expect(offlineRateFactor(OFFLINE_FULL_SPEED_SECONDS)).toBe(1)
+    // 超过 4h：继续累计但小于真实时长
+    const e8 = offlineEffectiveSeconds(8 * H)
+    const e12 = offlineEffectiveSeconds(12 * H)
+    const e24 = offlineEffectiveSeconds(24 * H)
+    const e72 = offlineEffectiveSeconds(72 * H)
+    expect(e8).toBeGreaterThan(4 * H)
+    expect(e8).toBeLessThan(8 * H)
+    expect(e12).toBeGreaterThan(e8)
+    expect(e24).toBeGreaterThan(e12)
+    expect(e72).toBeGreaterThanOrEqual(e24)
+    // 渐近上限 12h，永不封死永不超过
+    expect(OFFLINE_EFFECTIVE_CAP_SECONDS).toBe(12 * H)
+    expect(e72).toBeLessThan(OFFLINE_EFFECTIVE_CAP_SECONDS)
+    expect(e72).toBeCloseTo(OFFLINE_EFFECTIVE_CAP_SECONDS, -2)
+    // 瞬时速率从 1 逐渐衰减到 0
+    expect(offlineRateFactor(4 * H)).toBeCloseTo(1, 6)
+    expect(offlineRateFactor(8 * H)).toBeCloseTo(Math.exp(-0.5), 6)
+    expect(offlineRateFactor(24 * H)).toBeLessThan(0.1)
+    expect(offlineRateFactor(24 * H)).toBeGreaterThan(0)
   })
 })

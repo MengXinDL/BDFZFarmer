@@ -25,6 +25,11 @@ function toggleTask() {
   ui.settingsOpen = false
 }
 
+function toggleBreed() {
+  if (ui.breedHub || ui.breedPlantId) ui.closeBreed()
+  else ui.openBreedHub()
+}
+
 function toggleSettings() {
   ui.settingsOpen = !ui.settingsOpen
   ui.taskOpen = false
@@ -111,6 +116,16 @@ function askReset() {
       <div class="hud-actions">
         <button
           class="hud-btn"
+          :class="{ 'is-on': ui.breedHub || !!ui.breedPlantId }"
+          type="button"
+          aria-label="育种"
+          @click="toggleBreed"
+        >
+          <span class="hud-btn-ico"><AppIcon name="sprout" :size="24" /></span>
+          <span class="hud-btn-label">育种</span>
+        </button>
+        <button
+          class="hud-btn"
           :class="{ 'is-on': ui.taskOpen }"
           type="button"
           aria-label="任务"
@@ -152,7 +167,7 @@ function askReset() {
       </select>
     </label>
     <p class="set-hint">完整：提示台词全播；精简：只留开场与关键提示；关闭：不弹对话。</p>
-    <p class="set-hint">游戏时间：1 游戏日 = {{ Math.round(game.gameDaySeconds / 60) }} 分钟；点顶栏时钟切换 ×1 / ×2 / ×4 倍速，离线时段回来按 ×1 结算、封顶 4 小时，离线不产知识。</p>
+    <p class="set-hint">游戏时间：1 游戏日 = {{ Math.round(game.gameDaySeconds / 60) }} 分钟；点顶栏时钟切换 ×1 / ×2 / ×4 倍速。离线回来按 ×1 结算：前 4 小时全速，之后收益速率逐渐减慢（等效约 12 小时封顶），离线不产知识。</p>
 
     <button class="farm-btn farm-btn--cream set-btn" type="button" @click="replayHint">
       重听博导提示
@@ -565,6 +580,32 @@ function askReset() {
     max-height: 72dvh;
     overflow-y: auto;
     border-radius: 22px;
+  }
+}
+
+/* 小屏三按钮（育种/任务/设置）：只留图标，避免挤压品牌区 */
+@media (max-width: 399px) {
+  .brand {
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+  }
+  .brand-text {
+    min-width: 0;
+    overflow: hidden;
+  }
+  .brand-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .hud-btn {
+    width: 44px;
+    padding: 0;
+    justify-content: center;
+    gap: 0;
+  }
+  .hud-btn-label {
+    display: none;
   }
 }
 

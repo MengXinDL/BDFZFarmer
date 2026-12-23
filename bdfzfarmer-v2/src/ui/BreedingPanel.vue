@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useGameStore } from '@/stores/game'
 import { useUiStore } from '@/stores/ui'
 import { getSpecies } from '@/game/config/species'
-import { CROSS_KNOWLEDGE_COST, harvestSeedCount } from '@/game/core/breed'
+import { CROSS_KNOWLEDGE_COST, TRIAL_BUILD_COST, harvestSeedCount } from '@/game/core/breed'
 import { effectiveFertility, pollenFertile } from '@/game/core/genetics'
 import type { PlantState } from '@/game/core/types'
 import AppIcon from './AppIcon.vue'
@@ -22,6 +22,69 @@ watch(
 const mother = computed<PlantState | undefined>(() =>
   ui.breedPlantId ? game.plants[ui.breedPlantId] : undefined,
 )
+
+// ---------- 总览（HUD「育种」入口）：列出可留种母本与试验田 ----------
+interface HubPlantRow {
+  id: string
+  name: string
+  sub: string
+  blocked: string
+}
+interface HubTrialRow {
+  x: number
+  y: number
+  level: number
+  planted: number
+  total: number
+}
+const hubPlants = computed<HubPlantRow[]>(() => {
+  const rows: HubPlantRow[] = []
+  for (const f of game.ownedFields) {
+    const id = f.plantId
+    if (!id) continue
+    const p = game.plants[id]
+    if (!p) continue
+    const sp = getSpecies(p.speciesId)
+    let blocked = ''
+    if (p.stage !== 'mature' || p.growth < 1) {
+      blocked = `未成熟（${Math.floor(p.growth * 100)}%）`
+    } else if (p.seedHarvested) {
+      blocked = '已留过种（每株一次，可作父本/轮回亲本）'
+    } else if (!p.phenotype || p.phenotype.fertilityProb <= 0) {
+      blocked = '不育，不能作母本'
+    }
+    rows.push({
+      id: p.id,
+      name: `${sp.name} #${p.id}`,
+      sub: `(${f.x},${f.y}) · 纯度 ${p.purity}% · 第 ${p.generation} 代 · ${
+        p.stage === 'mature' ? '成熟' : '生长期'
+      } · 株高 ${p.phenotype ? Math.round(p.phenotype.height) : '—'}cm`,
+      blocked,
+    })
+  }
+  return rows
+})
+const hubTrials = computed<HubTrialRow[]>(() =>
+  game.ownedFields
+    .filter((f) => f.use === 'trial' && f.trial)
+    .map((f) => ({
+      x: f.x,
+      y: f.y,
+      level: f.trial!.level,
+      planted: f.trial!.plots.filter((p) => p.plantIds.length > 0).length,
+      total: f.trial!.plots.length,
+    })),
+)
+
+function backToHub() {
+  mode.value = 'main'
+  ui.breedPlantId = null
+  ui.breedHub = true
+}
+function openTrialAt(x: number, y: number) {
+  ui.closeBreed()
+  ui.openTrialPanel(x, y)
+}
 const species = computed(() => (mother.value ? getSpecies(mother.value.speciesId) : undefined))
 const ph = computed(() => mother.value?.phenotype)
 const motherLot = computed(() => (mother.value ? game.lots[mother.value.lotId] : undefined))
@@ -123,15 +186,67 @@ function pickFather(p: PlantState) {
 </script>
 
 <template>
-  <div v-if="mother" class="mask" @click.self="close">
+  <div v-if="mother || ui.breedHub" class="mask" @click.self="close">
     <section class="breed-panel farm-panel" role="dialog" aria-label="育种台">
       <div class="head">
-        <div class="title"><AppIcon name="sprout" :size="20" /> 育种台</div>
+        <div class="title"><AppIcon name="sprout" :size="20" /> 育种台{{ mother ? '' : ' · 总览' }}</div>
         <button class="close" type="button" aria-label="关闭育种台" @click="close">
           <AppIcon name="close" :size="14" />
         </button>
       </div>
 
+      <!-- 总览：可留种母本 + 试验田 -->
+      <template v-if="!mother">
+        <div class="hub-sec">
+          <div class="hub-h">可留种母本</div>
+          <div v-if="hubPlants.length" class="cand-list">
+            <button
+              v-for="r in hubPlants"
+              :key="r.id"
+              class="cand"
+              type="button"
+              :disabled="!!r.blocked"
+              :title="r.blocked"
+              @click="ui.openBreed(r.id)"
+            >
+              <span class="cand-main">
+                <b>{{ r.name }}</b>
+                <em>{{ r.sub }}</em>
+                <i v-if="r.blocked" class="cand-block">{{ r.blocked }}</i>
+              </span>
+              <span class="cand-go">进入</span>
+            </button>
+          </div>
+          <p v-else class="empty">田里还没有作物——选一块空地「种植」，成熟后可自交 / 杂交 / 回交。</p>
+        </div>
+        <div class="hub-sec">
+          <div class="hub-h">试验田</div>
+          <div v-if="hubTrials.length" class="cand-list">
+            <button
+              v-for="t in hubTrials"
+              :key="`${t.x},${t.y}`"
+              class="cand"
+              type="button"
+              @click="openTrialAt(t.x, t.y)"
+            >
+              <span class="cand-main">
+                <b>试验田 Lv{{ t.level }} · ({{ t.x }}, {{ t.y }})</b>
+                <em>已播小区 {{ t.planted }}/{{ t.total }} · 品比散点 / 单株留种</em>
+              </span>
+              <span class="cand-go">打开</span>
+            </button>
+          </div>
+          <p v-else class="empty">
+            还没有试验田——选一块空地建「试验田」（¥{{ TRIAL_BUILD_COST }}），在小区里做品比与单株选择。
+          </p>
+        </div>
+        <p class="hub-tip">也可以直接点地图上的成熟作物 →「育种」，或点试验田 →「试验田」。</p>
+      </template>
+
+      <template v-else>
+        <button v-if="ui.breedHub" class="back-btn hub-back" type="button" @click="backToHub">
+          ← 返回育种总览
+        </button>
       <div class="mother">
         <span class="m-ico"><AppIcon name="sprout" :size="22" /></span>
         <div class="m-main">
@@ -219,6 +334,7 @@ function pickFather(p: PlantState) {
           </button>
         </div>
         <p v-else class="empty">田里没有其它成熟植株——先种几株、等到成熟再来。</p>
+      </template>
       </template>
     </section>
   </div>
@@ -470,6 +586,26 @@ function pickFather(p: PlantState) {
   font-weight: 700;
   color: var(--ink-soft);
   line-height: 1.5;
+}
+.hub-sec {
+  margin-top: 10px;
+}
+.hub-h {
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 900;
+  color: var(--brown-800);
+  letter-spacing: 0.3px;
+}
+.hub-tip {
+  margin: 12px 0 0;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--ink-soft);
+  line-height: 1.5;
+}
+.hub-back {
+  margin-top: 8px;
 }
 @media (max-width: 860px), (max-height: 500px) {
   .mask {

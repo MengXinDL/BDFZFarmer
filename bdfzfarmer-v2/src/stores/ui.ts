@@ -44,8 +44,9 @@ export const useUiStore = defineStore('ui', {
     // M2：单株卡（右侧/底部抽屉）与种植选种器
     plantCardId: null as string | null,
     seedPicker: null as { x: number; y: number; plotIndex?: number } | null,
-    // M3：育种台（选中单株）/ 试验田面板
+    // M3：育种台（选中单株）/ 试验田面板；breedHub = 从 HUD 打开的育种总览
     breedPlantId: null as string | null,
+    breedHub: false,
     trialPanel: null as CellPos | null,
     // 相机（非持久化视图状态）
     camX: 0,
@@ -69,6 +70,7 @@ export const useUiStore = defineStore('ui', {
       this.plantCardId = null
       this.seedPicker = null
       this.breedPlantId = null
+      this.breedHub = false
       this.trialPanel = null
       useGameStore().onCellSelected(x, y)
     },
@@ -76,6 +78,7 @@ export const useUiStore = defineStore('ui', {
       this.selected = null
       this.plantCardId = null
       this.breedPlantId = null
+      this.breedHub = false
       this.trialPanel = null
     },
     setHover(cell: CellPos | null) {
@@ -228,10 +231,23 @@ export const useUiStore = defineStore('ui', {
       this.breedPlantId = plantId
       this.seedPicker = null
     },
+    /** HUD「育种」入口：总览（可留种母本列表 + 试验田列表），未选母本 */
+    openBreedHub() {
+      this.breedHub = true
+      this.breedPlantId = null
+      this.seedPicker = null
+      this.trialPanel = null
+      this.plantCardId = null
+      this.taskOpen = false
+      this.settingsOpen = false
+    },
     closeBreed() {
       this.breedPlantId = null
+      this.breedHub = false
     },
     openTrialPanel(x: number, y: number) {
+      this.breedPlantId = null
+      this.breedHub = false
       this.trialPanel = { x, y }
     },
     closeTrialPanel() {
@@ -263,6 +279,7 @@ export const useUiStore = defineStore('ui', {
       this.plantCardId = null
       this.seedPicker = null
       this.breedPlantId = null
+      this.breedHub = false
       this.trialPanel = null
       this.camX = 0
       this.camZ = 0

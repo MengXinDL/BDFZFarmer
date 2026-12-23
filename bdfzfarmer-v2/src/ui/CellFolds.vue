@@ -54,6 +54,7 @@ const blocked = computed(
     !!ui.plantCardId ||
     !!ui.seedPicker ||
     !!ui.breedPlantId ||
+    ui.breedHub ||
     !!ui.trialPanel,
 )
 const field = computed(() => (sel.value ? game.fields[cellKey(sel.value.x, sel.value.y)] : undefined))
@@ -317,7 +318,7 @@ function fmtDays(sec: number): string {
           <div><em>升级费用</em><b>¥{{ stationUpCost }}</b></div>
           <div><em>规则</em><b>1 格建筑 · 解锁杂交/回交与试验田</b></div>
         </div>
-        <p class="fold-note">知识只在在线时产出：离线时段只结算作物生长与经费，不产知识。</p>
+        <p class="fold-note">知识只在在线时产出。离线结算：作物生长与经费照常推进，前 4 小时全速、之后速率逐渐减慢（等效约 12 小时封顶），离线不产知识。</p>
       </div>
     </section>
 
