@@ -24,9 +24,9 @@ export const STATION_BUILD_COST = 120
 export function stationUpgradeCost(level: number): number {
   return Math.round(100 * Math.exp(level))
 }
-/** 试验站每秒知识产出：2 × 2.8^level */
+/** 试验站每秒知识产出：0.08 × 2.8^(level-1)（Lv1 ≈ 0.08/s，1 游戏日约 48 知识） */
 export function stationKnowledgePerSec(level: number): number {
-  return 2 * Math.pow(2.8, level)
+  return 0.08 * Math.pow(2.8, level - 1)
 }
 
 // ---------- 环境与表型 ----------
@@ -280,7 +280,17 @@ function crossDay(state: GameState, day: number, summary: TickSummary): void {
   if (changed) refreshPhenotypes(state)
 }
 
-function applyGrowth(state: GameState, dtSec: number, summary: TickSummary): void {
+export interface AdvanceOptions {
+  /** 离线结算：只推进生长/经费/积种，不产知识（防止挂机刷育种资源） */
+  offline?: boolean
+}
+
+function applyGrowth(
+  state: GameState,
+  dtSec: number,
+  summary: TickSummary,
+  opts: AdvanceOptions = {},
+): void {
   const dtDays = dtSec / state.gameDaySeconds
   for (const plant of Object.values(state.plants)) {
     if (plant.stage === 'dead') continue
@@ -310,12 +320,14 @@ function applyGrowth(state: GameState, dtSec: number, summary: TickSummary): voi
       if (seedGain > 0) plant.seedAccum += seedGain
     }
   }
-  for (const field of Object.values(state.fields)) {
-    if (field.use === 'station') {
-      const k = stationKnowledgePerSec(field.stationLevel ?? 1) * dtSec
-      if (k > 0) {
-        state.knowledge += k
-        summary.knowledgeGained += k
+  if (!opts.offline) {
+    for (const field of Object.values(state.fields)) {
+      if (field.use === 'station') {
+        const k = stationKnowledgePerSec(field.stationLevel ?? 1) * dtSec
+        if (k > 0) {
+          state.knowledge += k
+          summary.knowledgeGained += k
+        }
       }
     }
   }
@@ -325,7 +337,11 @@ function applyGrowth(state: GameState, dtSec: number, summary: TickSummary): voi
  * 推进游戏时间（游戏秒）：按整数游戏日边界切段，
  * 每段累积生长/产出/知识，跨日时 roll 病虫害事件。
  */
-export function advanceGame(state: GameState, dtGameSec: number): TickSummary {
+export function advanceGame(
+  state: GameState,
+  dtGameSec: number,
+  opts: AdvanceOptions = {},
+): TickSummary {
   const summary = emptySummary()
   if (!(dtGameSec > 0) || !(state.gameDaySeconds > 0)) return summary
   if (!state.outbreak) state.outbreak = emptyOutbreak()
@@ -336,11 +352,11 @@ export function advanceGame(state: GameState, dtGameSec: number): TickSummary {
     const nextBoundary = Math.floor(day + 1e-9) + 1
     const untilBoundary = Math.max(0, nextBoundary - day)
     if (remainDays < untilBoundary) {
-      applyGrowth(state, remainDays * state.gameDaySeconds, summary)
+      applyGrowth(state, remainDays * state.gameDaySeconds, summary, opts)
       state.gameTimeDays += remainDays
       remainDays = 0
     } else {
-      if (untilBoundary > 1e-9) applyGrowth(state, untilBoundary * state.gameDaySeconds, summary)
+      if (untilBoundary > 1e-9) applyGrowth(state, untilBoundary * state.gameDaySeconds, summary, opts)
       remainDays -= untilBoundary
       state.gameTimeDays = nextBoundary
       crossDay(state, nextBoundary, summary)

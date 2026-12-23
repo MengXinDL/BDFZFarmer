@@ -127,6 +127,31 @@ describe('M2 试验站', () => {
     // 已种作物的格子不能建站
     expect(buildStation(s, 0, 0).ok).toBe(false)
   })
+
+  it('Lv1 知识产出克制（1 游戏日 < 60 知识），离线结算不产知识但照常长株产钱', () => {
+    const s = fresh(1)
+    // 1 游戏日 = 600s，Lv1 产出约 48 知识
+    expect(stationKnowledgePerSec(1) * s.gameDaySeconds).toBeLessThan(60)
+    expect(stationKnowledgePerSec(1)).toBeCloseTo(0.08, 6)
+
+    s.money = 500
+    s.fields['1,0'] = makeField(s.worldSeed, 1, 0)
+    buildStation(s, 1, 0)
+    plantFromLot(s, 0, 0, 'lot-0')
+
+    // 离线 4 小时：作物照常推进、产经费，但知识不涨
+    const k0 = s.knowledge
+    const m0 = s.money
+    const summary = advanceGame(s, 4 * 3600, { offline: true })
+    expect(s.knowledge).toBe(k0)
+    expect(summary.knowledgeGained).toBe(0)
+    expect(s.plants[s.fields['0,0']!.plantId!]!.stage).toBe('mature')
+    expect(s.money).toBeGreaterThan(m0)
+
+    // 在线对照：同样时长知识会累积
+    advanceGame(s, 60)
+    expect(s.knowledge).toBeGreaterThan(k0)
+  })
 })
 
 describe('M2 快进与病虫害事件', () => {

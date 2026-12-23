@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useGameStore } from '@/stores/game'
 import { useUiStore } from '@/stores/ui'
 import { cellInfo, cellKey } from '@/game/core/state'
@@ -19,11 +19,30 @@ import { getSpecies } from '@/game/config/species'
 import { LAND_INFOS } from '@/game/config/landInfo'
 import type { ILandInfo } from '@/game/core/landTypes'
 import AppIcon from './AppIcon.vue'
+import CellFolds from './CellFolds.vue'
 
 const game = useGameStore()
 const ui = useUiStore()
 
+// 选中面板高度写入 CSS 变量，供博导对话条避让（面板含可折叠详情时会长高）
+const wrapRef = ref<HTMLElement | null>(null)
+let wrapRo: ResizeObserver | undefined
+function syncActionH() {
+  const el = wrapRef.value?.querySelector('.action') as HTMLElement | null
+  const h = el ? Math.round(el.getBoundingClientRect().height) : 0
+  document.documentElement.style.setProperty('--action-h', `${h}px`)
+}
+onMounted(() => {
+  wrapRo = new ResizeObserver(syncActionH)
+  if (wrapRef.value) wrapRo.observe(wrapRef.value)
+  syncActionH()
+})
+onBeforeUnmount(() => {
+  wrapRo?.disconnect()
+  document.documentElement.style.removeProperty('--action-h')
+})
 const selected = computed(() => ui.selected)
+watch(selected, () => nextTick(syncActionH))
 const field = computed(() => {
   const s = selected.value
   return s ? game.fields[cellKey(s.x, s.y)] : undefined
@@ -232,7 +251,7 @@ function colorHex(landType: number): string {
 </script>
 
 <template>
-  <div class="action-wrap" :class="{ 'has-panel': !!selected }">
+  <div ref="wrapRef" class="action-wrap" :class="{ 'has-panel': !!selected }">
     <div v-if="!selected" class="hint-pill">
       <span class="hint-ico"><AppIcon name="sprout" :size="18" /></span>
       <span>拖动平移 · 双指/滚轮缩放 · 点按浮岛、作物或云中虚影</span>
@@ -392,7 +411,7 @@ function colorHex(landType: number): string {
             <b class="coord">({{ field.x }}, {{ field.y }})</b>
           </div>
           <div class="line2">
-            <span>产出 知识 +{{ stationRate.toFixed(1) }}/秒</span>
+            <span>产出 知识 +{{ stationRate < 0.1 ? stationRate.toFixed(2) : stationRate.toFixed(1) }}/秒</span>
           </div>
           <div v-if="upgradeInfo.reason" class="blocked">{{ upgradeInfo.reason }}</div>
           <div v-else class="line3">升级后知识产出翻倍（×2.8）</div>
@@ -426,6 +445,9 @@ function colorHex(landType: number): string {
           <button class="farm-btn farm-btn--cream" type="button" @click="cancel">取消选中</button>
         </div>
       </template>
+
+      <!-- 地块与上面所有对象的数据（可折叠；引导期从简不显示） -->
+      <CellFolds v-if="!guided" />
     </div>
 
     <!-- 待购虚影 -->
@@ -458,6 +480,7 @@ function colorHex(landType: number): string {
         </button>
         <button class="farm-btn farm-btn--cream" type="button" @click="cancel">取消</button>
       </div>
+      <CellFolds v-if="!guided" />
     </div>
   </div>
 </template>
@@ -509,6 +532,7 @@ function colorHex(landType: number): string {
 .action {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 12px;
   padding: 10px 14px;
   border-radius: 22px;

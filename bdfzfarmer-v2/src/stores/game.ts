@@ -457,7 +457,10 @@ export const useGameStore = defineStore('game', {
       }
     },
 
-    /** 进入页面时结算离线时段（封顶 8 小时，按当前倍速） */
+    /**
+     * 进入页面时结算离线时段：封顶 4 小时、不乘倍速、不产知识（知识只在线产出）。
+     * 离线照常推进作物生长/成熟与经费产出。
+     */
     settleOffline(): void {
       const now = Date.now()
       const last = this.lastTickAt || now
@@ -465,14 +468,14 @@ export const useGameStore = defineStore('game', {
       if (!this.tutorial.introDone) return
       const dtReal = Math.max(0, (now - last) / 1000)
       if (dtReal < 30) return
-      const capped = Math.min(dtReal, 8 * 3600)
-      const summary = advanceGame(this.$state as GameState, capped * this.userSpeed)
+      const capped = Math.min(dtReal, 4 * 3600)
+      const summary = advanceGame(this.$state as GameState, capped, { offline: true })
       const ui = useUiStore()
-      if (summary.moneyGained >= 1 || summary.knowledgeGained >= 1) {
-        ui.toast(
-          `离线 ${formatSpan(capped)}：+¥${Math.floor(summary.moneyGained)} · +知识 ${Math.floor(summary.knowledgeGained)}`,
-          'info',
-        )
+      if (summary.moneyGained >= 1 || summary.matured.length) {
+        const parts: string[] = []
+        if (summary.moneyGained >= 1) parts.push(`+¥${Math.floor(summary.moneyGained)}`)
+        if (summary.matured.length) parts.push(`${summary.matured.length} 株成熟`)
+        ui.toast(`离线 ${formatSpan(capped)}：${parts.join(' · ')}（离线不产知识）`, 'info')
       }
       this.persist()
     },

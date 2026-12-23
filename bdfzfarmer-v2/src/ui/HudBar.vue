@@ -14,6 +14,12 @@ const freq = computed({
   set: (v: 'full' | 'lite' | 'off') => game.setDialogueFrequency(v),
 })
 
+function fmtRate(n: number): string {
+  if (n < 0.1) return n.toFixed(2)
+  if (n < 10) return n.toFixed(1)
+  return String(Math.round(n))
+}
+
 function toggleTask() {
   ui.taskOpen = !ui.taskOpen
   ui.settingsOpen = false
@@ -75,7 +81,7 @@ function askReset() {
             <em>知识</em>
             <b>
               {{ Math.floor(game.knowledge) }}
-              <i v-if="game.knowledgePerSec >= 0.05" class="rate">+{{ game.knowledgePerSec.toFixed(1) }}</i>
+              <i v-if="game.knowledgePerSec >= 0.01" class="rate">+{{ fmtRate(game.knowledgePerSec) }}</i>
             </b>
           </span>
         </div>
@@ -146,7 +152,7 @@ function askReset() {
       </select>
     </label>
     <p class="set-hint">完整：提示台词全播；精简：只留开场与关键提示；关闭：不弹对话。</p>
-    <p class="set-hint">游戏时间：1 游戏日 = {{ Math.round(game.gameDaySeconds / 60) }} 分钟；点顶栏时钟切换 ×1 / ×2 / ×4 倍速，离线时段回来按当前倍速结算（封顶 8 小时）。</p>
+    <p class="set-hint">游戏时间：1 游戏日 = {{ Math.round(game.gameDaySeconds / 60) }} 分钟；点顶栏时钟切换 ×1 / ×2 / ×4 倍速，离线时段回来按 ×1 结算、封顶 4 小时，离线不产知识。</p>
 
     <button class="farm-btn farm-btn--cream set-btn" type="button" @click="replayHint">
       重听博导提示

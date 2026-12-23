@@ -307,6 +307,10 @@ function choose(label: string) {
   text-shadow: 0 1px 0 rgba(255, 255, 255, 0.85);
 }
 
+.dialogue-wrap.has-action {
+  bottom: calc(var(--safe-bottom) + max(104px, var(--action-h, 104px) + 12px));
+}
+
 @media (max-width: 860px), (max-height: 500px) {
   .dialogue-wrap {
     left: calc(var(--safe-left) + 6px);
@@ -316,7 +320,7 @@ function choose(label: string) {
     transform: none;
   }
   .dialogue-wrap.has-action {
-    bottom: calc(var(--safe-bottom) + 142px);
+    bottom: calc(var(--safe-bottom) + max(142px, var(--action-h, 142px) + 12px));
   }
   .dialogue {
     gap: 8px;
@@ -385,7 +389,7 @@ function choose(label: string) {
     transform: translateX(-50%);
   }
   .dialogue-wrap.has-action {
-    bottom: calc(var(--safe-bottom) + 88px);
+    bottom: calc(var(--safe-bottom) + max(88px, var(--action-h, 88px) + 10px));
   }
   .dialogue {
     align-items: center;
