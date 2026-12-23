@@ -1,0 +1,270 @@
+:root {
+  --font-game: 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif;
+
+  /* 文字 */
+  --ink: #4a3018;
+  --ink-soft: #7d5a36;
+  --ink-faint: #a78763;
+
+  /* 农场调色板：奶油纸面 + 木框 + 草绿 + 金黄 */
+  --cream: #fff8e4;
+  --cream-2: #ffefc6;
+  --paper: #fffdf6;
+  --paper-warm: #fff5dd;
+
+  --brown-900: #3f2410;
+  --brown-800: #5b3518;
+  --brown-700: #7a4a22;
+  --brown-500: #b67840;
+  --brown-300: #e7b981;
+  --brown-150: #f6deb8;
+
+  --green-700: #2c731b;
+  --green-600: #3c9224;
+  --green-500: #59b62f;
+  --green-400: #8ad84e;
+  --green-200: #c9f09f;
+  --green-50: #eefadc;
+
+  --gold-700: #b06a05;
+  --gold-600: #e08e00;
+  --gold-500: #ffb21a;
+  --gold-400: #ffcf52;
+  --gold-200: #ffe9a8;
+  --gold-50: #fff8dd;
+
+  --red-600: #c93a26;
+  --red-500: #ec5a3f;
+  --red-100: #ffe3da;
+
+  --blue-600: #1f7bc4;
+  --blue-500: #37a4ee;
+  --blue-100: #dff3ff;
+
+  /* 安全区 */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+
+  --shadow-panel: 0 5px 0 var(--brown-800), 0 14px 26px rgba(30, 50, 75, 0.22);
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  background: #8fd4ff;
+  color: var(--ink);
+  font-family: var(--font-game);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  color: inherit;
+}
+
+input,
+textarea {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+button {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+button:focus-visible,
+select:focus-visible,
+input:focus-visible {
+  outline: 3px solid var(--blue-500);
+  outline-offset: 2px;
+}
+
+img {
+  -webkit-user-drag: none;
+  user-select: none;
+}
+
+/* ---------- 通用农场面板：奶油纸面 + 木框 + 厚底边 ---------- */
+.farm-panel {
+  position: relative;
+  color: var(--ink);
+  background:
+    radial-gradient(circle at 12% 0%, rgba(255, 255, 255, 0.85), transparent 46%),
+    linear-gradient(180deg, var(--paper) 0%, var(--cream) 56%, var(--cream-2) 100%);
+  border: 3px solid var(--brown-700);
+  border-radius: 22px;
+  box-shadow: var(--shadow-panel);
+}
+
+/* ---------- 通用立体按钮 ---------- */
+.farm-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 15px;
+  border: 2.5px solid var(--brown-700);
+  background: linear-gradient(180deg, #ffe98f 0%, #ffc93f 55%, #ffb01f 100%);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.72),
+    inset 0 -2px 0 rgba(180, 100, 0, 0.22),
+    0 4px 0 #a8660d,
+    0 8px 12px rgba(50, 35, 10, 0.2);
+  color: var(--brown-900);
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    transform 0.08s ease,
+    box-shadow 0.08s ease,
+    filter 0.12s ease;
+}
+
+.farm-btn:hover:not(:disabled) {
+  filter: brightness(1.05);
+}
+
+.farm-btn:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.55),
+    0 1px 0 #a8660d,
+    0 3px 5px rgba(50, 35, 10, 0.2);
+}
+
+.farm-btn:disabled {
+  cursor: not-allowed;
+  filter: grayscale(0.4) saturate(0.55);
+  opacity: 0.72;
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.35),
+    0 2px 0 #8f7254;
+}
+
+.farm-btn--green {
+  border-color: var(--green-700);
+  background: linear-gradient(180deg, #a6eb68 0%, #64c437 55%, #4aa928 100%);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.5),
+    inset 0 -2px 0 rgba(20, 80, 10, 0.25),
+    0 4px 0 #2d731c,
+    0 8px 12px rgba(20, 60, 15, 0.22);
+  color: #ffffff;
+  text-shadow: 0 1px 0 rgba(25, 75, 10, 0.45);
+}
+
+.farm-btn--green:active:not(:disabled) {
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.35),
+    0 1px 0 #2d731c,
+    0 3px 5px rgba(20, 60, 15, 0.22);
+}
+
+.farm-btn--cream {
+  border-color: var(--brown-700);
+  background: linear-gradient(180deg, #fffdf7 0%, #fff0cf 60%, #ffe2a7 100%);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.85),
+    0 4px 0 #b4834a,
+    0 7px 10px rgba(50, 35, 10, 0.16);
+}
+
+.farm-btn--cream:active:not(:disabled) {
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.7),
+    0 1px 0 #b4834a;
+}
+
+.farm-btn--danger {
+  border-color: #922918;
+  background: linear-gradient(180deg, #ff9478 0%, #ee5c42 55%, #db452d 100%);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.42),
+    0 4px 0 #8e2717,
+    0 8px 12px rgba(90, 25, 10, 0.22);
+  color: #ffffff;
+  text-shadow: 0 1px 0 rgba(90, 20, 10, 0.4);
+}
+
+.farm-btn--sm {
+  min-height: 38px;
+  padding: 0 13px;
+  border-radius: 12px;
+  border-width: 2px;
+  font-size: 12px;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.7),
+    0 3px 0 #b4834a,
+    0 5px 8px rgba(50, 35, 10, 0.14);
+}
+
+.farm-btn--sm:active:not(:disabled) {
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.55),
+    0 1px 0 #b4834a;
+}
+
+/* 圆角小关闭按钮：热区 ≥ 40px */
+.farm-close {
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  padding: 0;
+  border-radius: 50%;
+  border: 2.5px solid var(--brown-700);
+  background: linear-gradient(180deg, #fffdf7, #ffe7b4);
+  box-shadow: 0 3px 0 #b4834a;
+  color: var(--brown-700);
+  cursor: pointer;
+  transition:
+    transform 0.08s ease,
+    box-shadow 0.08s ease;
+}
+
+.farm-close:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #b4834a;
+}
+
+@media (max-width: 760px) {
+  .farm-panel {
+    border-radius: 20px;
+  }
+}

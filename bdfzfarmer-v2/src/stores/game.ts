@@ -1,0 +1,382 @@
+import { defineStore } from 'pinia'
+import {
+  cellInfo,
+  cellKey,
+  createInitialState,
+  frontierCells,
+  grantReward,
+  guideStepDef,
+  guideStepIndex,
+  GUIDE_STEPS,
+  isFrontier,
+  makeField,
+  nextGuideStep,
+  remainingGuideReward,
+  type CellInfo,
+  type GameState,
+  type GuideStepId,
+  type TutorialState,
+} from '@/game/core/state'
+import { clearSave, loadGame, saveGame } from '@/game/core/save'
+import {
+  advanceGame,
+  buildStation as buildStationCore,
+  computePlantPhenotype,
+  fastForwardPlant as fastForwardPlantCore,
+  knowledgePerSec as calcKnowledgePerSec,
+  moneyPerSec as calcMoneyPerSec,
+  plantFromLot,
+  removePlantFromField,
+  totalSeeds,
+  upgradeStation as upgradeStationCore,
+  type BuildResult,
+  type FastForwardResult,
+  type PlantResult,
+} from '@/game/core/plants'
+import { getSpecies } from '@/game/config/species'
+import { TASK_REWARDS, taskProgress } from '@/game/core/tasks'
+import type { TaskId } from '@/game/core/state'
+import { useUiStore } from './ui'
+
+function formatSpan(seconds: number): string {
+  if (seconds < 60) return `${Math.round(seconds)} 秒`
+  if (seconds < 3600) return `${Math.round(seconds / 60)} 分钟`
+  return `${(seconds / 3600).toFixed(1)} 小时`
+}
+
+export const useGameStore = defineStore('game', {
+  state: (): GameState => loadGame() ?? createInitialState(),
+
+  getters: {
+    ownedFields(state) {
+      return Object.values(state.fields)
+        .filter((f) => f.unlocked)
+        .sort((a, b) => a.y - b.y || a.x - b.x)
+    },
+    frontierInfos(state): CellInfo[] {
+      return frontierCells(state).map((c) => cellInfo(state, c.x, c.y))
+    },
+    frontierSet(state): Set<string> {
+      return new Set(frontierCells(state).map((c) => cellKey(c.x, c.y)))
+    },
+    currentCenter(state) {
+      return state.centers.find((c) => c.id === state.currentCenterId) ?? state.centers[0]!
+    },
+    guideDef(state) {
+      return guideStepDef(state.tutorial.guideStep)
+    },
+    guideIndex(state) {
+      return guideStepIndex(state.tutorial.guideStep)
+    },
+    isGuided(state) {
+      return state.tutorial.mode === 'guided'
+    },
+    guideStepCount() {
+      return GUIDE_STEPS.length
+    },
+    // ---------- M2 派生数据 ----------
+    totalSeeds(state): number {
+      return totalSeeds(state)
+    },
+    knowledgePerSec(state): number {
+      return calcKnowledgePerSec(state)
+    },
+    moneyPerSec(state): number {
+      return calcMoneyPerSec(state)
+    },
+    gameDay(state): number {
+      return Math.floor(state.gameTimeDays) + 1
+    },
+  },
+
+  actions: {
+    persist() {
+      // 存盘时记下当前时刻，避免下次进入把在线时间又算成离线
+      this.lastTickAt = Date.now()
+      saveGame(this.$state as GameState)
+    },
+
+    setNickname(name: string) {
+      const n = name.trim().slice(0, 12)
+      this.dialogue.nickname = n || '小研究员'
+      this.persist()
+    },
+
+    markIntroDone() {
+      this.tutorial.introDone = true
+      this.persist()
+    },
+
+    markSeen(lineId: string) {
+      if (!this.dialogue.seen.includes(lineId)) this.dialogue.seen.push(lineId)
+      this.persist()
+    },
+
+    recordChoice(choiceId: string, label: string) {
+      this.dialogue.choices[choiceId] = label
+      this.persist()
+    },
+
+    setDialogueFrequency(freq: GameState['settings']['dialogueFrequency']) {
+      this.settings.dialogueFrequency = freq
+      this.persist()
+    },
+
+    setUserSpeed(speed: 1 | 2 | 4) {
+      this.userSpeed = speed
+      this.persist()
+    },
+
+    cycleSpeed() {
+      this.userSpeed = this.userSpeed === 1 ? 2 : this.userSpeed === 2 ? 4 : 1
+      this.persist()
+    },
+
+    // ---------- 引导模式 ----------
+    completeGuideStep(id: GuideStepId): boolean {
+      if (this.tutorial.mode !== 'guided' || this.tutorial.guideStep !== id) return false
+      if (!this.tutorial.guideRewarded.includes(id)) {
+        grantReward(this, guideStepDef(id).reward)
+        this.tutorial.guideRewarded.push(id)
+      }
+      const next = nextGuideStep(id)
+      const ui = useUiStore()
+      if (next) {
+        this.tutorial.guideStep = next
+        ui.playDialogue([`guide-${next}`], { liteSkip: true, replaceGuide: true })
+      } else {
+        // 引导完成 → 任务模式
+        this.tutorial.mode = 'task'
+        this.tutorial.tasks.T1 = 'active'
+        ui.playDialogue(['guide-done'], { liteSkip: true, replaceGuide: true })
+        ui.toast('引导完成 · 已解锁任务 T1', 'success')
+      }
+      this.persist()
+      return true
+    },
+
+    skipGuide(): void {
+      if (this.tutorial.mode !== 'guided') return
+      const rest = remainingGuideReward(this.tutorial)
+      grantReward(this, rest)
+      const all = GUIDE_STEPS.map((s) => s.id)
+      for (const id of all) if (!this.tutorial.guideRewarded.includes(id)) this.tutorial.guideRewarded.push(id)
+      this.tutorial.mode = 'task'
+      this.tutorial.guideSkipped = true
+      this.tutorial.tasks.T1 = 'active'
+      const ui = useUiStore()
+      ui.playDialogue(['guide-skip', 'guide-skip-follow'], { liteSkip: false, replaceGuide: true, replaceAll: true })
+      ui.toast('已跳过引导 · 奖励已全部照发', 'info')
+      this.persist()
+    },
+
+    notifyPan(): void {
+      if (this.tutorial.mode === 'guided' && this.tutorial.guideStep === 'pan') this.completeGuideStep('pan')
+    },
+
+    notifyZoom(): void {
+      if (this.tutorial.mode === 'guided' && this.tutorial.guideStep === 'zoom') this.completeGuideStep('zoom')
+    },
+
+    onCellSelected(x: number, y: number): void {
+      if (
+        this.tutorial.mode === 'guided' &&
+        this.tutorial.guideStep === 'select-origin' &&
+        x === 0 &&
+        y === 0
+      ) {
+        this.completeGuideStep('select-origin')
+      }
+    },
+
+    onPlantCardOpened(_plantId: string): void {
+      if (this.tutorial.mode === 'guided' && this.tutorial.guideStep === 'view-card') {
+        this.completeGuideStep('view-card')
+      }
+    },
+
+    // ---------- 买地 ----------
+    buyCell(x: number, y: number): { ok: boolean; reason?: string; price?: number } {
+      const key = cellKey(x, y)
+      if (this.fields[key]) return { ok: false, reason: '这块浮岛已经属于你了' }
+      if (!isFrontier(this.fields, x, y)) {
+        return { ok: false, reason: '只能买下与已解锁浮岛相邻的地块' }
+      }
+      if (this.tutorial.mode === 'guided' && this.tutorial.guideStep !== 'buy-neighbor') {
+        return { ok: false, reason: `先完成当前引导步骤：${this.guideDef.title}` }
+      }
+      const info = cellInfo(this, x, y)
+      if (Math.floor(this.money) < info.price) {
+        return { ok: false, reason: `经费不够，还差 ¥${info.price - Math.floor(this.money)}` }
+      }
+      this.money -= info.price
+      this.fields[key] = makeField(this.worldSeed, x, y, Date.now())
+      this.seq.field += 1
+      this.persist()
+      const ui = useUiStore()
+      ui.toast(`已买下浮岛 (${x}, ${y}) · ${info.info.name}`, 'success')
+      if (this.tutorial.mode === 'guided' && this.tutorial.guideStep === 'buy-neighbor') {
+        this.completeGuideStep('buy-neighbor')
+      }
+      return { ok: true, price: info.price }
+    },
+
+    // ---------- M2：种植 / 试验站 / 快进 ----------
+    plantSeed(x: number, y: number, lotId: string): PlantResult {
+      if (this.tutorial.mode === 'guided' && this.tutorial.guideStep !== 'plant-seed') {
+        return { ok: false, reason: `先完成当前引导步骤：${this.guideDef.title}` }
+      }
+      const res = plantFromLot(this.$state as GameState, x, y, lotId)
+      if (!res.ok) return res
+      const ui = useUiStore()
+      const plant = res.plantId ? this.plants[res.plantId] : undefined
+      const species = plant ? getSpecies(plant.speciesId) : undefined
+      ui.toast(`种下 1 株${species?.name ?? '作物'}`, 'success')
+      if (this.tutorial.mode === 'guided' && this.tutorial.guideStep === 'plant-seed' && plant) {
+        // 引导期福利：自动快进到成熟，方便下一步看单株卡
+        plant.growth = 1
+        plant.stage = 'mature'
+        plant.phenotype = computePlantPhenotype(this.$state as GameState, plant)
+        ui.toast('引导期自动快进 · 已成熟', 'info')
+        this.completeGuideStep('plant-seed')
+      }
+      this.persist()
+      return res
+    },
+
+    buildStation(x: number, y: number): BuildResult {
+      if (this.tutorial.mode === 'guided') {
+        return { ok: false, reason: `先完成当前引导步骤：${this.guideDef.title}` }
+      }
+      const res = buildStationCore(this.$state as GameState, x, y)
+      if (res.ok) {
+        useUiStore().toast('试验站建好了 · 开始产出知识', 'success')
+        this.persist()
+      }
+      return res
+    },
+
+    upgradeStation(x: number, y: number): BuildResult {
+      if (this.tutorial.mode === 'guided') {
+        return { ok: false, reason: `先完成当前引导步骤：${this.guideDef.title}` }
+      }
+      const res = upgradeStationCore(this.$state as GameState, x, y)
+      if (res.ok) {
+        const level = this.fields[cellKey(x, y)]?.stationLevel ?? 2
+        useUiStore().toast(`试验站升到 Lv${level}`, 'success')
+        this.persist()
+      }
+      return res
+    },
+
+    removePlant(x: number, y: number): boolean {
+      if (this.tutorial.mode === 'guided') {
+        useUiStore().toast(`先完成当前引导步骤：${this.guideDef.title}`, 'warn')
+        return false
+      }
+      const field = this.fields[cellKey(x, y)]
+      const plantId = field?.plantId
+      const ok = removePlantFromField(this.$state as GameState, x, y)
+      if (ok) {
+        const ui = useUiStore()
+        if (plantId && ui.plantCardId === plantId) ui.closePlantCard()
+        ui.toast('已铲除这株作物', 'info')
+        this.persist()
+      }
+      return ok
+    },
+
+    fastForwardPlant(plantId: string): FastForwardResult {
+      if (this.tutorial.mode === 'guided') {
+        return { ok: false, reason: '引导期会免费自动快进，先按引导走' }
+      }
+      const res = fastForwardPlantCore(this.$state as GameState, plantId)
+      if (res.ok) {
+        useUiStore().toast(
+          res.usedTicket ? '用掉 1 张快进券，作物成熟了' : `花 ¥${res.cost} 快进，作物成熟了`,
+          'success',
+        )
+        this.persist()
+      }
+      return res
+    },
+
+    // ---------- 任务结算（M2：T1 可结算） ----------
+    claimTask(id: TaskId): { ok: boolean; reason?: string } {
+      if (this.tutorial.tasks[id] !== 'active') {
+        return { ok: false, reason: id === 'T1' ? '任务尚未激活' : '该任务将在后续里程碑开放' }
+      }
+      const progress = taskProgress(this.$state as GameState, id)
+      if (!progress) return { ok: false, reason: '该任务尚未实现' }
+      if (!progress.ready) return { ok: false, reason: '任务目标还没全部完成' }
+      const reward = TASK_REWARDS[id]
+      if (reward) grantReward(this, reward)
+      this.tutorial.tasks[id] = 'done'
+      const ui = useUiStore()
+      ui.toast(`任务 ${id} 已完成 · 奖励已结算`, 'success')
+      this.persist()
+      return { ok: true }
+    },
+
+    // ---------- M2：时间推进 ----------
+    tick(now = Date.now()): void {
+      const last = this.lastTickAt || now
+      this.lastTickAt = now
+      if (!this.tutorial.introDone) return
+      const dtReal = Math.min(5, Math.max(0, (now - last) / 1000))
+      if (dtReal <= 0) return
+      const summary = advanceGame(this.$state as GameState, dtReal * this.userSpeed)
+      if (summary.events.length) {
+        const ui = useUiStore()
+        for (const ev of summary.events) {
+          ui.toast(
+            ev.kind === 'pest'
+              ? `虫害爆发（压力 ${Math.round(ev.pressure * 100)}%）— 抗虫株损失更小`
+              : `病害爆发（压力 ${Math.round(ev.pressure * 100)}%）— 抗病株损失更小`,
+            'warn',
+          )
+        }
+      }
+      if (summary.matured.length) {
+        const first = this.plants[summary.matured[0]!]
+        if (first) {
+          const sp = getSpecies(first.speciesId)
+          useUiStore().toast(`${sp.name}成熟了 · 选中它按「单株」查看`, 'success')
+        }
+      }
+    },
+
+    /** 进入页面时结算离线时段（封顶 8 小时，按当前倍速） */
+    settleOffline(): void {
+      const now = Date.now()
+      const last = this.lastTickAt || now
+      this.lastTickAt = now
+      if (!this.tutorial.introDone) return
+      const dtReal = Math.max(0, (now - last) / 1000)
+      if (dtReal < 30) return
+      const capped = Math.min(dtReal, 8 * 3600)
+      const summary = advanceGame(this.$state as GameState, capped * this.userSpeed)
+      const ui = useUiStore()
+      if (summary.moneyGained >= 1 || summary.knowledgeGained >= 1) {
+        ui.toast(
+          `离线 ${formatSpan(capped)}：+¥${Math.floor(summary.moneyGained)} · +知识 ${Math.floor(summary.knowledgeGained)}`,
+          'info',
+        )
+      }
+      this.persist()
+    },
+
+    resetAll(): void {
+      clearSave()
+      const fresh = createInitialState()
+      Object.assign(this, fresh)
+      // 清掉旧字段（若未来新增）
+      for (const k of Object.keys(this.$state)) {
+        if (!(k in fresh)) delete (this.$state as unknown as Record<string, unknown>)[k]
+      }
+      this.persist()
+    },
+  },
+})
+
+export type { TutorialState }

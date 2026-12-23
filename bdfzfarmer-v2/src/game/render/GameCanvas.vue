@@ -1,0 +1,103 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { TresCanvas } from '@tresjs/core'
+import { useGameStore } from '@/stores/game'
+import { useUiStore } from '@/stores/ui'
+import { LAND_INFOS } from '@/game/config/landInfo'
+import type { ILandInfo } from '@/game/core/landTypes'
+import { cellKey } from '@/game/core/state'
+import IslandTile from './IslandTile.vue'
+import GhostTile from './GhostTile.vue'
+import CloudSea from './CloudSea.vue'
+import CameraRig from './CameraRig.vue'
+import MentorNpc from './MentorNpc.vue'
+import GuideRing from './GuideRing.vue'
+import CropMesh from './CropMesh.vue'
+import StationMesh from './StationMesh.vue'
+
+const game = useGameStore()
+const ui = useUiStore()
+
+function isSelected(x: number, y: number): boolean {
+  return ui.selected?.x === x && ui.selected?.y === y
+}
+function isHovered(x: number, y: number): boolean {
+  return ui.hovered?.x === x && ui.hovered?.y === y
+}
+
+const guideBuyStep = computed(
+  () => game.tutorial.mode === 'guided' && game.tutorial.guideStep === 'buy-neighbor',
+)
+const guideOriginStep = computed(
+  () => game.tutorial.mode === 'guided' && game.tutorial.guideStep === 'select-origin',
+)
+const npcHasHint = computed(
+  () => game.tutorial.mode === 'guided' || game.tutorial.tasks.T1 === 'active',
+)
+
+function colorOf(landType: number): number {
+  return (LAND_INFOS as Record<number, ILandInfo>)[landType]?.color ?? 0xffffff
+}
+
+const ownedSelected = computed(() => {
+  const s = ui.selected
+  return s && !!game.fields[cellKey(s.x, s.y)]
+})
+</script>
+
+<template>
+  <div class="game-canvas">
+    <TresCanvas clear-color="#9adcff">
+      <!-- 相机由 CameraRig 每帧驱动（对角 45° 俯视） -->
+      <CameraRig />
+
+      <TresHemisphereLight :args="[0xfff6dc, 0x7fb5de, 0.9]" />
+      <TresAmbientLight :intensity="0.5" />
+      <TresDirectionalLight :position="[9, 19, 10]" :intensity="1.55" color="#fff0cc" />
+
+      <CloudSea />
+
+      <IslandTile
+        v-for="f in game.ownedFields"
+        :key="`tile-${f.x},${f.y}`"
+        :field="f"
+        :color="colorOf(f.landType)"
+        :selected="isSelected(f.x, f.y)"
+        :hovered="isHovered(f.x, f.y) && !ownedSelected"
+      />
+
+      <!-- M2：作物与试验站 -->
+      <template v-for="f in game.ownedFields" :key="`obj-${f.x},${f.y}`">
+        <CropMesh
+          v-if="f.plantId && game.plants[f.plantId]"
+          :plant="game.plants[f.plantId]!"
+          :x="f.x"
+          :y="f.y"
+        />
+        <StationMesh v-else-if="f.use === 'station'" :x="f.x" :y="f.y" :level="f.stationLevel ?? 1" />
+      </template>
+
+      <GhostTile
+        v-for="c in game.frontierInfos"
+        :key="`ghost-${c.x},${c.y}`"
+        :cell="c"
+        :hovered="isHovered(c.x, c.y)"
+        :selected="isSelected(c.x, c.y)"
+        :highlight="guideBuyStep"
+      />
+
+      <GuideRing v-if="guideOriginStep" :x="0" :y="0" />
+
+      <MentorNpc :has-hint="npcHasHint" />
+    </TresCanvas>
+  </div>
+</template>
+
+<style scoped>
+.game-canvas {
+  position: fixed;
+  inset: 0;
+  background: linear-gradient(180deg, #6cc9ff 0%, #a9e2ff 45%, #dff4ff 100%);
+  touch-action: none;
+}
+</style>

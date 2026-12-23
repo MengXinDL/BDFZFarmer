@@ -1,0 +1,246 @@
+import { defineStore } from 'pinia'
+import { getMentorLine, type MentorChoice, type MentorLine } from '@/game/config/mentor'
+import type { CellPos } from '@/game/core/state'
+import { useGameStore } from './game'
+
+export interface ToastItem {
+  id: number
+  text: string
+  tone: 'info' | 'success' | 'warn'
+}
+
+export interface CurrentDialogue {
+  lineId: string
+  text: string
+  choice?: MentorChoice
+  /** 每换一条 +1，用于组件重置逐字动画 */
+  serial: number
+}
+
+export interface ConfirmState {
+  title: string
+  text: string
+  confirmText: string
+  danger?: boolean
+  onConfirm: () => void
+}
+
+let toastSeq = 0
+
+export const useUiStore = defineStore('ui', {
+  state: () => ({
+    selected: null as CellPos | null,
+    hovered: null as CellPos | null,
+    toasts: [] as ToastItem[],
+    // 对话
+    queue: [] as MentorLine[],
+    current: null as CurrentDialogue | null,
+    dialogueSerial: 0,
+    // 面板
+    introOpen: true,
+    taskOpen: false,
+    settingsOpen: false,
+    confirm: null as ConfirmState | null,
+    // M2：单株卡（右侧/底部抽屉）与种植选种器
+    plantCardId: null as string | null,
+    seedPicker: null as { x: number; y: number } | null,
+    // 相机（非持久化视图状态）
+    camX: 0,
+    camZ: 0,
+    zoom: 1,
+    aspect: 1.5,
+    // 首次动画标记：进入页面后给主岛也放一次轻微弹起？
+    ready: false,
+  }),
+
+  actions: {
+    initPanels() {
+      const game = useGameStore()
+      this.introOpen = !game.tutorial.introDone
+      this.ready = true
+    },
+
+    // ---------- 选择/悬停 ----------
+    selectCell(x: number, y: number) {
+      this.selected = { x, y }
+      this.plantCardId = null
+      this.seedPicker = null
+      useGameStore().onCellSelected(x, y)
+    },
+    clearSelection() {
+      this.selected = null
+      this.plantCardId = null
+    },
+    setHover(cell: CellPos | null) {
+      if (cell === null && this.hovered === null) return
+      if (cell && this.hovered && cell.x === this.hovered.x && cell.y === this.hovered.y) return
+      this.hovered = cell
+    },
+
+    // ---------- 提示 ----------
+    toast(text: string, tone: ToastItem['tone'] = 'info') {
+      const item: ToastItem = { id: ++toastSeq, text, tone }
+      this.toasts.push(item)
+      if (this.toasts.length > 4) this.toasts.shift()
+      setTimeout(() => {
+        const i = this.toasts.findIndex((t) => t.id === item.id)
+        if (i >= 0) this.toasts.splice(i, 1)
+      }, 2800)
+    },
+
+    // ---------- 对话 ----------
+    playDialogue(
+      ids: string[],
+      opts: { liteSkip?: boolean; force?: boolean; replaceGuide?: boolean; replaceAll?: boolean } = {},
+    ) {
+      const game = useGameStore()
+      const freq = game.settings.dialogueFrequency
+      const lines = ids.map(getMentorLine).filter((l): l is MentorLine => !!l)
+      if (lines.length === 0) return
+      if (!opts.force) {
+        if (freq === 'off') {
+          for (const l of lines) game.markSeen(l.id)
+          return
+        }
+        if (freq === 'lite' && opts.liteSkip) {
+          for (const l of lines) game.markSeen(l.id)
+          return
+        }
+      }
+      if (opts.replaceAll) {
+        this.queue = []
+        this.current = null
+      }
+      if (opts.replaceGuide) {
+        // 新的引导步骤覆盖掉还没读完的旧引导提示，避免读到过时台词
+        this.queue = this.queue.filter((l) => !l.id.startsWith('guide-'))
+        if (this.current && this.current.lineId.startsWith('guide-') && !this.current.choice) {
+          this.current = null
+        }
+      }
+      this.queue.push(...lines)
+      if (!this.current) this.nextDialogue()
+    },
+
+    nextDialogue() {
+      const line = this.queue.shift()
+      if (!line) {
+        this.current = null
+        return
+      }
+      const game = useGameStore()
+      game.markSeen(line.id)
+      this.dialogueSerial += 1
+      if (line.choice) {
+        this.current = {
+          lineId: line.id,
+          text: line.choice.prompt,
+          choice: line.choice,
+          serial: this.dialogueSerial,
+        }
+      } else {
+        this.current = {
+          lineId: line.id,
+          text: line.text ?? '',
+          serial: this.dialogueSerial,
+        }
+      }
+    },
+
+    advanceDialogue() {
+      if (!this.current) return
+      if (this.current.choice) return // 必须选一个选项
+      this.nextDialogue()
+    },
+
+    chooseDialogueOption(label: string) {
+      const cur = this.current
+      if (!cur?.choice) return
+      const opt = cur.choice.options.find((o) => o.label === label)
+      if (!opt) return
+      const game = useGameStore()
+      game.recordChoice(cur.choice.id, label)
+      // 把回应插到队首，紧接着显示
+      this.queue.unshift({
+        id: `${cur.choice.id}:reply:${label}`,
+        text: opt.reply,
+      })
+      this.current = null
+      this.nextDialogue()
+    },
+
+    closeDialogue() {
+      this.queue = []
+      this.current = null
+    },
+
+    replayMentorHint() {
+      const game = useGameStore()
+      if (game.tutorial.mode === 'guided') {
+        this.playDialogue([`guide-${game.tutorial.guideStep}`], { force: true })
+      } else if (game.tutorial.mode === 'task') {
+        this.playDialogue([game.tutorial.tasks.T1 === 'active' ? 'free-idle' : 'free-idle'], { force: true })
+      } else {
+        this.playDialogue(['free-idle'], { force: true })
+      }
+    },
+
+    // ---------- 开场 ----------
+    finishIntro(nickname: string) {
+      const game = useGameStore()
+      game.setNickname(nickname)
+      game.markIntroDone()
+      this.introOpen = false
+      this.playDialogue(
+        ['intro-1', 'intro-2', 'intro-3', 'intro-choice', 'intro-4', 'guide-pan'],
+        { liteSkip: false },
+      )
+    },
+
+    // ---------- M2：单株卡 / 选种器 ----------
+    openPlantCard(plantId: string) {
+      this.plantCardId = plantId
+      const game = useGameStore()
+      game.onPlantCardOpened(plantId)
+    },
+    closePlantCard() {
+      this.plantCardId = null
+    },
+    openSeedPicker(x: number, y: number) {
+      this.seedPicker = { x, y }
+    },
+    closeSeedPicker() {
+      this.seedPicker = null
+    },
+
+    // ---------- 确认弹窗 ----------
+    ask(confirm: ConfirmState) {
+      this.confirm = confirm
+    },
+    closeConfirm() {
+      this.confirm = null
+    },
+    confirmOk() {
+      const c = this.confirm
+      this.confirm = null
+      c?.onConfirm()
+    },
+
+    resetUi() {
+      this.selected = null
+      this.hovered = null
+      this.toasts = []
+      this.queue = []
+      this.current = null
+      this.taskOpen = false
+      this.settingsOpen = false
+      this.confirm = null
+      this.plantCardId = null
+      this.seedPicker = null
+      this.camX = 0
+      this.camZ = 0
+      this.zoom = 1
+      this.introOpen = true
+    },
+  },
+})

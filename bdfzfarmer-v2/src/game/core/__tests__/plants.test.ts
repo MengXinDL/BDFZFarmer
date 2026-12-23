@@ -1,0 +1,198 @@
+import { describe, expect, it } from 'vitest'
+import { createInitialState, grantReward, makeField } from '@/game/core/state'
+import {
+  STATION_BUILD_COST,
+  advanceGame,
+  buildStation,
+  fastForwardPlant,
+  plantFromLot,
+  remainingGrowthDays,
+  removePlantFromField,
+  stationKnowledgePerSec,
+  stationUpgradeCost,
+  upgradeStation,
+} from '@/game/core/plants'
+import { fastForwardCost } from '@/game/core/time'
+
+function fresh(seeds = 3) {
+  const s = createInitialState()
+  s.starterSeeds = seeds
+  s.lots['lot-0']!.count = seeds
+  return s
+}
+
+describe('M2 种子批次与种植', () => {
+  it('初始种子库有 1 份野生狗尾草纯合品系，引导发种后种进浮岛', () => {
+    const s = fresh(3)
+    const lot = s.lots['lot-0']!
+    expect(lot.speciesId).toBe('foxtail')
+    expect(lot.purity).toBe(100)
+    expect(lot.count).toBe(3)
+
+    const res = plantFromLot(s, 0, 0, 'lot-0')
+    expect(res.ok).toBe(true)
+    expect(lot.count).toBe(2)
+    expect(s.starterSeeds).toBe(2)
+    const field = s.fields['0,0']!
+    expect(field.use).toBe('crop')
+    expect(field.plantId).toBe(res.plantId)
+    const plant = s.plants[res.plantId!]!
+    expect(plant.growth).toBe(0)
+    expect(plant.stage).toBe('seedling')
+    expect(plant.purity).toBe(100)
+    expect(plant.phenotype.purity).toBe(100)
+
+    // 同格不能重复种
+    expect(plantFromLot(s, 0, 0, 'lot-0').ok).toBe(false)
+    // 种子用完不能种
+    s.lots['lot-0']!.count = 0
+    s.fields['1,0'] = makeField(s.worldSeed, 1, 0)
+    expect(plantFromLot(s, 1, 0, 'lot-0').ok).toBe(false)
+  })
+
+  it('同批种子种出的两株个体不同（株高/个体 seed 有差异）且纯度一致', () => {
+    const s = fresh(5)
+    s.fields['1,0'] = makeField(s.worldSeed, 1, 0)
+    const a = plantFromLot(s, 0, 0, 'lot-0')
+    const b = plantFromLot(s, 1, 0, 'lot-0')
+    expect(a.ok && b.ok).toBe(true)
+    const pa = s.plants[a.plantId!]!
+    const pb = s.plants[b.plantId!]!
+    expect(pa.individual.seed).not.toBe(pb.individual.seed)
+    expect(pa.phenotype.height).not.toBe(pb.phenotype.height)
+    expect(pa.purity).toBe(100)
+    expect(pb.purity).toBe(100)
+    expect(pa.phenotype.yieldPerSec).toBeGreaterThan(0)
+    expect(pa.phenotype.envFactor.combined).toBeGreaterThan(0.2)
+  })
+
+  it('生长推进：进度/阶段前进、产钱、成熟后累积种子', () => {
+    const s = fresh(1)
+    const res = plantFromLot(s, 0, 0, 'lot-0')
+    const plant = s.plants[res.plantId!]!
+    const pheno = plant.phenotype
+    expect(pheno.envFactor.combined).toBeGreaterThan(0.2)
+
+    advanceGame(s, 60)
+    expect(plant.growth).toBeGreaterThan(0)
+    expect(s.money).toBeGreaterThan(0)
+
+    // 推进到成熟
+    const needDays = remainingGrowthDays(plant) + 0.5
+    advanceGame(s, needDays * s.gameDaySeconds)
+    expect(plant.stage).toBe('mature')
+    expect(plant.growth).toBe(1)
+
+    const moneyBefore = s.money
+    advanceGame(s, 30)
+    expect(s.money).toBeGreaterThan(moneyBefore)
+    expect(plant.seedAccum).toBeGreaterThan(0)
+  })
+
+  it('铲除作物清空格子', () => {
+    const s = fresh(1)
+    const res = plantFromLot(s, 0, 0, 'lot-0')
+    expect(removePlantFromField(s, 0, 0)).toBe(true)
+    expect(s.plants[res.plantId!]).toBeUndefined()
+    expect(s.fields['0,0']!.use).toBe('empty')
+    expect(s.fields['0,0']!.plantId).toBeUndefined()
+  })
+})
+
+describe('M2 试验站', () => {
+  it('建造扣费、按等级产知识、升级扣费提产', () => {
+    const s = fresh(0)
+    s.money = 500
+    s.fields['1,0'] = makeField(s.worldSeed, 1, 0)
+    const res = buildStation(s, 1, 0)
+    expect(res.ok).toBe(true)
+    expect(s.money).toBe(500 - STATION_BUILD_COST)
+    expect(s.fields['1,0']!.use).toBe('station')
+    expect(s.fields['1,0']!.stationLevel).toBe(1)
+
+    advanceGame(s, 10)
+    expect(s.knowledge).toBeCloseTo(stationKnowledgePerSec(1) * 10, 4)
+
+    const cost = stationUpgradeCost(1)
+    const before = s.money
+    const up = upgradeStation(s, 1, 0)
+    expect(up.ok).toBe(true)
+    expect(s.money).toBe(before - cost)
+    expect(s.fields['1,0']!.stationLevel).toBe(2)
+    expect(stationKnowledgePerSec(2)).toBeGreaterThan(stationKnowledgePerSec(1))
+
+    // 钱不够
+    s.money = 0
+    expect(upgradeStation(s, 1, 0).ok).toBe(false)
+    // 已种作物的格子不能建站
+    expect(buildStation(s, 0, 0).ok).toBe(false)
+  })
+})
+
+describe('M2 快进与病虫害事件', () => {
+  it('快进按剩余天数收费、可优先用快进券', () => {
+    const s = fresh(2)
+    s.money = 500
+    const res = plantFromLot(s, 0, 0, 'lot-0')
+    const plant = s.plants[res.plantId!]!
+    const days = remainingGrowthDays(plant)
+    expect(days).toBeGreaterThan(0)
+    const expectCost = fastForwardCost(days)
+
+    const ff = fastForwardPlant(s, plant.id)
+    expect(ff.ok).toBe(true)
+    expect(ff.cost).toBe(expectCost)
+    expect(ff.usedTicket).toBe(false)
+    expect(plant.stage).toBe('mature')
+
+    // 已成熟不能再快进
+    expect(fastForwardPlant(s, plant.id).ok).toBe(false)
+
+    // 用券优先
+    s.fields['1,0'] = makeField(s.worldSeed, 1, 0)
+    const res2 = plantFromLot(s, 1, 0, 'lot-0')
+    const p2 = s.plants[res2.plantId!]!
+    s.fastForwardTickets = 1
+    const moneyBefore = s.money
+    const ff2 = fastForwardPlant(s, p2.id)
+    expect(ff2.ok).toBe(true)
+    expect(ff2.usedTicket).toBe(true)
+    expect(s.fastForwardTickets).toBe(0)
+    expect(p2.stage).toBe('mature')
+    expect(s.money).toBeGreaterThanOrEqual(moneyBefore)
+  })
+
+  it('没有钱也没有券时快进失败', () => {
+    const s = fresh(1)
+    s.money = 0
+    const res = plantFromLot(s, 0, 0, 'lot-0')
+    const plant = s.plants[res.plantId!]!
+    const ff = fastForwardPlant(s, plant.id)
+    expect(ff.ok).toBe(false)
+    expect(plant.stage).toBe('seedling')
+  })
+
+  it('跨日会确定性触发虫害/病害事件，并影响植株表型与叶片外观', () => {
+    const s = fresh(2)
+    s.fields['1,0'] = makeField(s.worldSeed, 1, 0)
+    const r = plantFromLot(s, 0, 0, 'lot-0')
+    const plant = s.plants[r.plantId!]!
+    let sawEvent = false
+    for (let day = 0; day < 80 && !sawEvent; day++) {
+      const sum = advanceGame(s, s.gameDaySeconds)
+      if (sum.events.length > 0) {
+        sawEvent = true
+        const ev = sum.events[0]!
+        expect(ev.pressure).toBeGreaterThan(0)
+        if (ev.kind === 'pest') {
+          expect(plant.phenotype.pestDamage).toBeGreaterThan(0)
+          expect(plant.phenotype.appearance.leafHealth).toBeLessThan(1)
+        } else {
+          expect(plant.phenotype.diseaseDamage).toBeGreaterThan(0)
+          expect(plant.phenotype.appearance.leafLesions).toBeGreaterThan(0)
+        }
+      }
+    }
+    expect(sawEvent).toBe(true)
+  })
+})

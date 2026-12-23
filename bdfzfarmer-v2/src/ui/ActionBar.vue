@@ -1,0 +1,707 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { useGameStore } from '@/stores/game'
+import { useUiStore } from '@/stores/ui'
+import { cellInfo, cellKey } from '@/game/core/state'
+import {
+  STATION_BUILD_COST,
+  remainingGrowthDays,
+  stationKnowledgePerSec,
+  stationUpgradeCost,
+} from '@/game/core/plants'
+import { fastForwardCost } from '@/game/core/time'
+import { getSpecies } from '@/game/config/species'
+import { LAND_INFOS } from '@/game/config/landInfo'
+import type { ILandInfo } from '@/game/core/landTypes'
+import AppIcon from './AppIcon.vue'
+
+const game = useGameStore()
+const ui = useUiStore()
+
+const selected = computed(() => ui.selected)
+const field = computed(() => {
+  const s = selected.value
+  return s ? game.fields[cellKey(s.x, s.y)] : undefined
+})
+const plant = computed(() => {
+  const id = field.value?.plantId
+  return id ? game.plants[id] : undefined
+})
+const species = computed(() => (plant.value ? getSpecies(plant.value.speciesId) : undefined))
+const ghost = computed(() => {
+  const s = selected.value
+  if (!s || field.value) return null
+  if (!game.frontierSet.has(cellKey(s.x, s.y))) return null
+  return cellInfo(game, s.x, s.y)
+})
+
+const guided = computed(() => game.tutorial.mode === 'guided')
+
+function guideBlock(step?: string): string {
+  if (game.tutorial.mode !== 'guided') return ''
+  if (step && game.tutorial.guideStep === step) return ''
+  return `先完成当前引导步骤：${game.guideDef.title}`
+}
+
+// ---------- 空地 ----------
+const plantBlock = computed(() => guideBlock('plant-seed'))
+const stationBlock = computed(() => {
+  if (guided.value) return `先完成当前引导步骤：${game.guideDef.title}`
+  const f = field.value
+  if (!f || f.use !== 'empty') return ''
+  if (Math.floor(game.money) < STATION_BUILD_COST) {
+    return `经费不够，还差 ¥${STATION_BUILD_COST - Math.floor(game.money)}`
+  }
+  return ''
+})
+
+// ---------- 作物 ----------
+const stageLabel = computed(() => {
+  const p = plant.value
+  if (!p) return ''
+  if (p.stage === 'mature') return '成熟'
+  if (p.stage === 'seedling') return '苗期'
+  return '生长期'
+})
+
+const ffInfo = computed(() => {
+  const p = plant.value
+  if (!p) return { visible: false, label: '', disabled: true, reason: '' }
+  if (p.stage === 'mature') return { visible: false, label: '', disabled: true, reason: '' }
+  const days = remainingGrowthDays(p)
+  if (!Number.isFinite(days)) {
+    return { visible: true, label: '快进', disabled: true, reason: '环境不适，植株停止生长' }
+  }
+  const cost = fastForwardCost(days)
+  const usesTicket = game.fastForwardTickets > 0
+  const label = usesTicket ? `快进（券×${game.fastForwardTickets}）` : `快进 ¥${cost}`
+  if (guided.value) {
+    return { visible: true, label, disabled: true, reason: '引导期会免费自动快进，先按引导走' }
+  }
+  if (!usesTicket && Math.floor(game.money) < cost) {
+    return {
+      visible: true,
+      label,
+      disabled: true,
+      reason: `经费不够，快进需要 ¥${cost}（或 1 张快进券）`,
+    }
+  }
+  return { visible: true, label, disabled: false, reason: '' }
+})
+
+// ---------- 试验站 ----------
+const stationLevel = computed(() => field.value?.stationLevel ?? 1)
+const stationRate = computed(() => stationKnowledgePerSec(stationLevel.value))
+const upgradeInfo = computed(() => {
+  const f = field.value
+  if (!f || f.use !== 'station') return { cost: 0, disabled: true, reason: '' }
+  const cost = stationUpgradeCost(f.stationLevel ?? 1)
+  if (guided.value) return { cost, disabled: true, reason: `先完成当前引导步骤：${game.guideDef.title}` }
+  if (Math.floor(game.money) < cost) {
+    return { cost, disabled: true, reason: `经费不够，还差 ¥${cost - Math.floor(game.money)}` }
+  }
+  return { cost, disabled: false, reason: '' }
+})
+
+// ---------- 待购虚影 ----------
+const buyBlockedReason = computed(() => {
+  if (!ghost.value) return ''
+  if (game.tutorial.mode === 'guided' && game.tutorial.guideStep !== 'buy-neighbor') {
+    return `先完成当前引导步骤：${game.guideDef.title}`
+  }
+  if (Math.floor(game.money) < ghost.value.price) {
+    return `经费不够，还差 ¥${ghost.value.price - Math.floor(game.money)}`
+  }
+  return ''
+})
+
+function buy() {
+  const s = selected.value
+  if (!s || !ghost.value) return
+  const res = game.buyCell(s.x, s.y)
+  if (!res.ok) ui.toast(res.reason ?? '无法购买', 'warn')
+}
+
+function openPlant() {
+  const s = selected.value
+  if (s) ui.openSeedPicker(s.x, s.y)
+}
+
+function buildStation() {
+  const s = selected.value
+  if (!s) return
+  const res = game.buildStation(s.x, s.y)
+  if (!res.ok) ui.toast(res.reason ?? '建不了试验站', 'warn')
+}
+
+function upgradeStation() {
+  const s = selected.value
+  if (!s) return
+  const res = game.upgradeStation(s.x, s.y)
+  if (!res.ok) ui.toast(res.reason ?? '升级失败', 'warn')
+}
+
+function openCard() {
+  if (plant.value) ui.openPlantCard(plant.value.id)
+}
+
+function fastForward() {
+  if (!plant.value || ffInfo.value.disabled) return
+  const res = game.fastForwardPlant(plant.value.id)
+  if (!res.ok) ui.toast(res.reason ?? '无法快进', 'warn')
+}
+
+function askRemove() {
+  const s = selected.value
+  if (!s || !plant.value) return
+  ui.ask({
+    title: '铲除这株作物？',
+    text: '铲除后不返还种子。',
+    confirmText: '铲除',
+    danger: true,
+    onConfirm: () => game.removePlant(s.x, s.y),
+  })
+}
+
+function cancel() {
+  ui.clearSelection()
+}
+
+function landName(landType: number): string {
+  return (LAND_INFOS as Record<number, ILandInfo>)[landType]?.name ?? '未知'
+}
+
+function colorHex(landType: number): string {
+  return ((LAND_INFOS as Record<number, ILandInfo>)[landType]?.color ?? 0xffffff)
+    .toString(16)
+    .padStart(6, '0')
+}
+</script>
+
+<template>
+  <div class="action-wrap" :class="{ 'has-panel': !!selected }">
+    <div v-if="!selected" class="hint-pill">
+      <span class="hint-ico"><AppIcon name="sprout" :size="18" /></span>
+      <span>拖动平移 · 双指/滚轮缩放 · 点按浮岛、作物或云中虚影</span>
+    </div>
+
+    <!-- 已解锁的浮岛格 -->
+    <div v-else-if="field" class="action farm-panel">
+      <!-- 空地 -->
+      <template v-if="field.use === 'empty' && !plant">
+        <div class="action-badge"><AppIcon name="sprout" :size="26" /></div>
+        <div class="info">
+          <div class="line1">
+            <span class="tag tag-owned"><AppIcon name="check" :size="13" /> 空地</span>
+            <b class="coord">({{ field.x }}, {{ field.y }})</b>
+            <span class="terrain">
+              <i class="swatch" :style="{ background: '#' + colorHex(field.landType) }"></i>
+              {{ landName(field.landType) }}
+            </span>
+          </div>
+          <div class="line2">
+            <span>温度 {{ field.temp.toFixed(2) }}</span>
+            <span class="dot-sep">·</span>
+            <span>湿度 {{ field.moist.toFixed(2) }}</span>
+          </div>
+          <div v-if="plantBlock" class="blocked">{{ plantBlock }}</div>
+          <div v-else-if="stationBlock" class="blocked">{{ stationBlock }}</div>
+          <div v-else class="line3">种植作物或建试验站（一格只能选一样）</div>
+        </div>
+        <div class="btns">
+          <button
+            class="farm-btn farm-btn--green"
+            type="button"
+            :disabled="!!plantBlock"
+            :title="plantBlock || '选种子种下 1 株'"
+            @click="openPlant"
+          >
+            <AppIcon name="seed" :size="18" />
+            <span>种植</span>
+          </button>
+          <button
+            class="farm-btn"
+            type="button"
+            :disabled="!!stationBlock"
+            :title="stationBlock || '产知识'"
+            @click="buildStation"
+          >
+            <span>建试验站</span>
+            <span class="price">¥{{ STATION_BUILD_COST }}</span>
+          </button>
+        </div>
+      </template>
+
+      <!-- 作物 -->
+      <template v-else-if="plant && species">
+        <div class="action-badge action-badge--green"><AppIcon name="sprout" :size="26" /></div>
+        <div class="info">
+          <div class="line1">
+            <span class="tag tag-crop">{{ species.name }}</span>
+            <b class="coord">({{ field.x }}, {{ field.y }})</b>
+            <span class="purity" :class="plant.purity >= 100 ? 'is-pure' : plant.purity >= 80 ? 'is-near' : 'is-mix'">
+              纯度 {{ plant.purity }}%
+            </span>
+          </div>
+          <div class="line2">
+            <span>{{ stageLabel }} {{ Math.floor(plant.growth * 100) }}%</span>
+            <span class="dot-sep">·</span>
+            <span>株高 {{ plant.phenotype.height.toFixed(0) }} cm</span>
+            <span class="dot-sep">·</span>
+            <span>产 ¥{{ plant.phenotype.yieldPerSec.toFixed(2) }}/秒</span>
+          </div>
+          <div v-if="plant.stage === 'mature'" class="line3">
+            已成熟 · 种子累积 {{ plant.seedAccum.toFixed(1) }} 粒
+          </div>
+          <div v-else-if="ffInfo.reason" class="blocked">{{ ffInfo.reason }}</div>
+          <div v-else class="line3">
+            剩余约 {{ remainingGrowthDays(plant).toFixed(1) }} 游戏日成熟
+          </div>
+        </div>
+        <div class="btns">
+          <button class="farm-btn farm-btn--green" type="button" @click="openCard">
+            <span>单株</span>
+          </button>
+          <button
+            v-if="ffInfo.visible"
+            class="farm-btn farm-btn--cream"
+            type="button"
+            :disabled="ffInfo.disabled"
+            :title="ffInfo.reason"
+            @click="fastForward"
+          >
+            <span>{{ ffInfo.label }}</span>
+          </button>
+          <button class="farm-btn farm-btn--cream" type="button" @click="askRemove">铲除</button>
+        </div>
+      </template>
+
+      <!-- 试验站 -->
+      <template v-else-if="field.use === 'station'">
+        <div class="action-badge action-badge--gold"><AppIcon name="book" :size="26" /></div>
+        <div class="info">
+          <div class="line1">
+            <span class="tag tag-station">试验站 Lv{{ stationLevel }}</span>
+            <b class="coord">({{ field.x }}, {{ field.y }})</b>
+          </div>
+          <div class="line2">
+            <span>产出 知识 +{{ stationRate.toFixed(1) }}/秒</span>
+          </div>
+          <div v-if="upgradeInfo.reason" class="blocked">{{ upgradeInfo.reason }}</div>
+          <div v-else class="line3">升级后知识产出翻倍（×2.8）</div>
+        </div>
+        <div class="btns">
+          <button
+            class="farm-btn"
+            type="button"
+            :disabled="upgradeInfo.disabled"
+            :title="upgradeInfo.reason"
+            @click="upgradeStation"
+          >
+            <span>升级</span>
+            <span class="price">¥{{ upgradeInfo.cost }}</span>
+          </button>
+          <button class="farm-btn farm-btn--cream" type="button" @click="cancel">取消</button>
+        </div>
+      </template>
+
+      <!-- 其它建筑占位（M3+） -->
+      <template v-else>
+        <div class="action-badge"><AppIcon name="star" :size="24" /></div>
+        <div class="info">
+          <div class="line1">
+            <span class="tag tag-owned">建筑</span>
+            <b class="coord">({{ field.x }}, {{ field.y }})</b>
+          </div>
+          <div class="line2">后续版本开放</div>
+        </div>
+        <div class="btns">
+          <button class="farm-btn farm-btn--cream" type="button" @click="cancel">取消选中</button>
+        </div>
+      </template>
+    </div>
+
+    <!-- 待购虚影 -->
+    <div v-else-if="ghost" class="action locked farm-panel">
+      <div class="action-badge action-badge--gold"><AppIcon name="coin" :size="26" /></div>
+      <div class="info">
+        <div class="line1">
+          <span class="tag tag-ghost">待购浮岛</span>
+          <b class="coord">({{ ghost.x }}, {{ ghost.y }})</b>
+          <span class="terrain">
+            <i class="swatch" :style="{ background: '#' + ghost.info.color.toString(16).padStart(6, '0') }"></i>
+            {{ ghost.info.name }}
+          </span>
+        </div>
+        <div class="line2">
+          <span>温度 {{ ghost.temp.toFixed(2) }}</span>
+          <span class="dot-sep">·</span>
+          <span>湿度 {{ ghost.moist.toFixed(2) }}</span>
+          <span class="dot-sep">·</span>
+          <span>地价系数 ×{{ ghost.landFactor.toFixed(2) }}</span>
+        </div>
+        <div v-if="buyBlockedReason" class="blocked">{{ buyBlockedReason }}</div>
+        <div v-else class="line3">买下后立即“啪”地浮上来，成为你的新浮岛</div>
+      </div>
+      <div class="btns">
+        <button class="farm-btn" type="button" :disabled="!!buyBlockedReason" @click="buy">
+          <AppIcon name="coin" :size="19" />
+          <span>买下这块浮岛</span>
+          <span class="price">¥{{ ghost.price }}</span>
+        </button>
+        <button class="farm-btn farm-btn--cream" type="button" @click="cancel">取消</button>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.action-wrap {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--safe-bottom) + 18px);
+  transform: translateX(-50%);
+  z-index: 22;
+  max-width: calc(100vw - 24px);
+  font-family: var(--font-game);
+  pointer-events: none;
+}
+.action-wrap > * {
+  pointer-events: auto;
+}
+
+/* 未选中时的操作提示气泡 */
+.hint-pill {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 0 auto;
+  width: fit-content;
+  max-width: 100%;
+  padding: 7px 16px 7px 10px;
+  border-radius: 999px;
+  border: 2.5px solid var(--brown-500);
+  background: linear-gradient(180deg, #fffdf5, #fff3d4);
+  box-shadow:
+    0 3px 0 rgba(122, 74, 34, 0.75),
+    0 8px 16px rgba(30, 50, 75, 0.18);
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: center;
+}
+.hint-ico {
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+/* 选中面板 */
+.action {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 22px;
+}
+.action.locked {
+  box-shadow:
+    0 5px 0 var(--brown-800),
+    0 0 0 4px rgba(255, 205, 72, 0.62),
+    0 16px 28px rgba(30, 50, 75, 0.25);
+}
+.action-badge {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  flex: none;
+  border-radius: 15px;
+  border: 2px solid var(--green-700);
+  background: linear-gradient(180deg, #eafbc9, #b7ea83);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.65);
+}
+.action-badge--gold {
+  border-color: var(--brown-700);
+  background: linear-gradient(180deg, #fff1a8, #ffce55);
+}
+.action-badge--green {
+  border-color: var(--green-700);
+  background: linear-gradient(180deg, #eafbc9, #b7ea83);
+}
+.info {
+  min-width: 0;
+  flex: 1;
+}
+.line1 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 14px;
+  line-height: 1.35;
+}
+.coord {
+  font-size: 15px;
+  font-weight: 900;
+  color: var(--brown-800);
+  font-variant-numeric: tabular-nums;
+}
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 8px 2px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.tag-ghost {
+  padding-left: 8px;
+  background: linear-gradient(180deg, #ffe786, #ffc93f);
+  border: 1.5px solid #b97a12;
+  color: #6b3d00;
+}
+.tag-owned {
+  background: linear-gradient(180deg, #e6f9cb, #b9ea86);
+  border: 1.5px solid #6aae3c;
+  color: #2f6d19;
+}
+.tag-crop {
+  background: linear-gradient(180deg, #e6f9cb, #b9ea86);
+  border: 1.5px solid #6aae3c;
+  color: #2f6d19;
+}
+.tag-station {
+  background: linear-gradient(180deg, #ffe9c4, #ffd07a);
+  border: 1.5px solid #b6772f;
+  color: #6b3d00;
+}
+.purity {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.5;
+  white-space: nowrap;
+  border: 1.5px solid;
+}
+.purity.is-pure {
+  background: #e3f9d2;
+  border-color: #6aae3c;
+  color: #2f6d19;
+}
+.purity.is-near {
+  background: #fff3c4;
+  border-color: #d9a11a;
+  color: #7a5200;
+}
+.purity.is-mix {
+  background: #ffe1d6;
+  border-color: #e08a6c;
+  color: #8c2e14;
+}
+.terrain {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+.swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 4px;
+  border: 1.5px solid rgba(70, 40, 10, 0.35);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+.line2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 3px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  line-height: 1.45;
+}
+.dot-sep {
+  color: var(--brown-300);
+}
+.line3 {
+  margin-top: 3px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #3c7a20;
+}
+.blocked {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 1px 8px;
+  border-radius: 8px;
+  background: var(--red-100);
+  border: 1.5px solid #f0a28c;
+  color: #a13320;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.55;
+}
+.btns {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.price {
+  margin-left: 2px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #7a3d0c;
+  border: 1.5px solid rgba(255, 255, 255, 0.25);
+  color: #fff3bd;
+  font-size: 13px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 860px), (max-height: 500px) {
+  .action-wrap {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    transform: none;
+    max-width: none;
+    width: 100%;
+  }
+  .hint-pill {
+    margin: 0 auto calc(var(--safe-bottom) + 10px);
+    max-width: calc(100vw - 20px);
+    padding: 6px 12px 6px 9px;
+    font-size: 11px;
+  }
+  .action {
+    flex-wrap: wrap;
+    gap: 7px 9px;
+    width: 100%;
+    padding: 9px calc(var(--safe-right) + 12px) calc(var(--safe-bottom) + 11px)
+      calc(var(--safe-left) + 12px);
+    border-left: 0;
+    border-right: 0;
+    border-bottom: 0;
+    border-radius: 22px 22px 0 0;
+    box-shadow: 0 -7px 22px rgba(30, 50, 75, 0.24);
+  }
+  .action.locked {
+    box-shadow:
+      0 -7px 22px rgba(30, 50, 75, 0.24),
+      0 -3px 0 0 rgba(255, 205, 72, 0.7);
+  }
+  .action-badge {
+    width: 40px;
+    height: 40px;
+    border-radius: 13px;
+  }
+  .info {
+    flex: 1 1 0;
+  }
+  .line1 {
+    font-size: 13px;
+    gap: 5px;
+  }
+  .coord {
+    font-size: 14px;
+  }
+  .line2 {
+    font-size: 11px;
+    gap: 3px;
+  }
+  .line3 {
+    font-size: 10.5px;
+  }
+  .btns {
+    width: 100%;
+    gap: 7px;
+  }
+  .btns .farm-btn {
+    flex: 1 1 0;
+    min-height: 46px;
+    padding: 0 8px;
+    font-size: 13.5px;
+    border-radius: 14px;
+  }
+  .btns .farm-btn .price {
+    font-size: 12px;
+    padding: 2px 7px;
+  }
+}
+
+/* 手机横屏：操作条改为单行，让出中部视野 */
+@media (max-height: 520px) and (min-width: 640px) {
+  .action {
+    flex-wrap: nowrap;
+    gap: 8px;
+    padding: 6px calc(var(--safe-right) + 12px) calc(var(--safe-bottom) + 7px) calc(var(--safe-left) + 12px);
+    border-radius: 18px 18px 0 0;
+  }
+  .action-badge {
+    width: 36px;
+    height: 36px;
+    border-radius: 11px;
+  }
+  .action-badge :deep(.app-icon) {
+    width: 22px;
+    height: 22px;
+  }
+  .line1 {
+    flex-wrap: nowrap;
+    font-size: 12.5px;
+    gap: 5px;
+  }
+  .coord {
+    font-size: 13px;
+  }
+  .line2 {
+    margin-top: 1px;
+    flex-wrap: nowrap;
+    overflow: hidden;
+    font-size: 10.5px;
+  }
+  .line3 {
+    margin-top: 1px;
+    overflow: hidden;
+    font-size: 10px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .blocked {
+    margin-top: 1px;
+    font-size: 10px;
+  }
+  .btns {
+    width: auto;
+    flex: none;
+    gap: 6px;
+  }
+  .btns .farm-btn {
+    flex: none;
+    min-height: 42px;
+    padding: 0 12px;
+    border-radius: 13px;
+    font-size: 12.5px;
+  }
+  .hint-pill {
+    margin-bottom: calc(var(--safe-bottom) + 8px);
+    padding: 5px 12px 5px 8px;
+    font-size: 10.5px;
+  }
+}
+</style>
