@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed } from 'vue'
 import { useGameStore } from '@/stores/game'
 import { useUiStore } from '@/stores/ui'
 import { getSpecies } from '@/game/config/species'
@@ -11,13 +11,16 @@ import AppIcon from './AppIcon.vue'
 const game = useGameStore()
 const ui = useUiStore()
 
-const pickedId = ref<string | null>(null)
-watch(
-  () => ui.trialPanel,
-  () => {
-    pickedId.value = null
+// 选中株放在 ui store：单株卡关闭返回试验田时可恢复选中状态
+const pickedId = computed<string | null>({
+  get: () => ui.trialPickedId,
+  set: (v) => {
+    ui.trialPickedId = v
   },
-)
+})
+function pick(id: string) {
+  pickedId.value = id
+}
 
 const cell = computed(() => ui.trialPanel)
 const field = computed(() => (cell.value ? game.fields[cellKey(cell.value.x, cell.value.y)] : undefined))
@@ -116,8 +119,11 @@ function harvest(p: PlantState) {
 }
 
 function openCard(p: PlantState) {
+  const c = cell.value
+  if (!c) return
+  // 记录来源：单株卡关闭后回到试验田面板并保持选中的这株
+  ui.openPlantCard(p.id, { kind: 'trial', x: c.x, y: c.y, pickedId: p.id })
   ui.closeTrialPanel()
-  ui.openPlantCard(p.id)
 }
 
 function close() {
@@ -165,7 +171,7 @@ function sow(plotIndex: number) {
                 class="p-row"
                 type="button"
                 :class="{ picked: pickedId === pid }"
-                @click="pickedId = pid"
+                @click="pick(pid)"
               >
                 <span class="p-id">#{{ pid }}</span>
                 <span class="p-stage" :class="{ mature: game.plants[pid]?.stage === 'mature' }">
@@ -208,7 +214,7 @@ function sow(plotIndex: number) {
             :stroke="d.picked ? '#5b3518' : '#ffffff'"
             stroke-width="2"
             class="dot"
-            @click="pickedId = d.id"
+            @click="pick(d.id)"
           />
         </svg>
       </div>

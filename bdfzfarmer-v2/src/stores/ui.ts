@@ -44,6 +44,10 @@ export const useUiStore = defineStore('ui', {
     // M2：单株卡（右侧/底部抽屉）与种植选种器
     plantCardId: null as string | null,
     seedPicker: null as { x: number; y: number; plotIndex?: number } | null,
+    /** 单株卡关闭后要回到的上一个页面（如从试验田面板打开则关闭后回试验田） */
+    plantCardReturn: null as { kind: 'trial'; x: number; y: number; pickedId?: string } | null,
+    /** 试验田面板里当前选中的单株（放到 store 里，供单株卡关闭返回时恢复） */
+    trialPickedId: null as string | null,
     // M3：育种台（选中单株）/ 试验田面板；breedHub = 从 HUD 打开的育种总览
     breedPlantId: null as string | null,
     breedHub: false,
@@ -68,18 +72,22 @@ export const useUiStore = defineStore('ui', {
     selectCell(x: number, y: number) {
       this.selected = { x, y }
       this.plantCardId = null
+      this.plantCardReturn = null
       this.seedPicker = null
       this.breedPlantId = null
       this.breedHub = false
       this.trialPanel = null
+      this.trialPickedId = null
       useGameStore().onCellSelected(x, y)
     },
     clearSelection() {
       this.selected = null
       this.plantCardId = null
+      this.plantCardReturn = null
       this.breedPlantId = null
       this.breedHub = false
       this.trialPanel = null
+      this.trialPickedId = null
     },
     setHover(cell: CellPos | null) {
       if (cell === null && this.hovered === null) return
@@ -208,13 +216,27 @@ export const useUiStore = defineStore('ui', {
     },
 
     // ---------- M2：单株卡 / 选种器 ----------
-    openPlantCard(plantId: string) {
+    /**
+     * 打开单株卡。from 记录来源页面，关闭时自动回到该页面（返回上一级交互）。
+     * 不传时关闭回当前选中地块的操作条 / 地图。
+     */
+    openPlantCard(
+      plantId: string,
+      from?: { kind: 'trial'; x: number; y: number; pickedId?: string },
+    ) {
       this.plantCardId = plantId
+      this.plantCardReturn = from ?? null
       const game = useGameStore()
       game.onPlantCardOpened(plantId)
     },
     closePlantCard() {
+      const ret = this.plantCardReturn
       this.plantCardId = null
+      this.plantCardReturn = null
+      if (ret?.kind === 'trial') {
+        this.trialPanel = { x: ret.x, y: ret.y }
+        this.trialPickedId = ret.pickedId ?? null
+      }
     },
     openSeedPicker(x: number, y: number) {
       this.seedPicker = { x, y }
@@ -248,10 +270,14 @@ export const useUiStore = defineStore('ui', {
     openTrialPanel(x: number, y: number) {
       this.breedPlantId = null
       this.breedHub = false
+      this.plantCardId = null
+      this.plantCardReturn = null
+      this.trialPickedId = null
       this.trialPanel = { x, y }
     },
     closeTrialPanel() {
       this.trialPanel = null
+      this.trialPickedId = null
     },
 
     // ---------- 确认弹窗 ----------
@@ -277,10 +303,12 @@ export const useUiStore = defineStore('ui', {
       this.settingsOpen = false
       this.confirm = null
       this.plantCardId = null
+      this.plantCardReturn = null
       this.seedPicker = null
       this.breedPlantId = null
       this.breedHub = false
       this.trialPanel = null
+      this.trialPickedId = null
       this.camX = 0
       this.camZ = 0
       this.zoom = 1
