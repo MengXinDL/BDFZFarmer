@@ -60,6 +60,8 @@ const ghost = computed(() => {
 })
 
 const guided = computed(() => game.tutorial.mode === 'guided')
+// 桌面端右侧有地块详情悬浮面板时，操作条让出右侧 330px+间距，避免互相遮挡
+const foldsVisible = computed(() => !guided.value && (!!field.value || !!ghost.value))
 
 function guideBlock(step?: string): string {
   if (game.tutorial.mode !== 'guided') return ''
@@ -251,7 +253,7 @@ function colorHex(landType: number): string {
 </script>
 
 <template>
-  <div ref="wrapRef" class="action-wrap" :class="{ 'has-panel': !!selected }">
+  <div ref="wrapRef" class="action-wrap" :class="{ 'has-panel': !!selected, 'has-folds': foldsVisible }">
     <div v-if="!selected" class="hint-pill">
       <span class="hint-ico"><AppIcon name="sprout" :size="18" /></span>
       <span>拖动平移 · 双指/滚轮缩放 · 点按浮岛、作物或云中虚影</span>
@@ -488,13 +490,19 @@ function colorHex(landType: number): string {
 <style scoped>
 .action-wrap {
   position: fixed;
-  left: 50%;
+  left: 0;
+  right: 0;
   bottom: calc(var(--safe-bottom) + 18px);
-  transform: translateX(-50%);
   z-index: 22;
-  max-width: calc(100vw - 24px);
+  display: flex;
+  justify-content: center;
+  padding: 0 12px;
   font-family: var(--font-game);
   pointer-events: none;
+}
+/* 桌面：右侧地块详情面板占位（330 面板 + 16 右边距 + 16 间隙 + 12 基础内边距） */
+.action-wrap.has-folds {
+  padding-right: calc(var(--safe-right) + 374px);
 }
 .action-wrap > * {
   pointer-events: auto;
@@ -534,6 +542,8 @@ function colorHex(landType: number): string {
   align-items: center;
   flex-wrap: wrap;
   gap: 12px;
+  width: fit-content;
+  max-width: 100%;
   padding: 10px 14px;
   border-radius: 22px;
 }
@@ -563,8 +573,8 @@ function colorHex(landType: number): string {
   background: linear-gradient(180deg, #eafbc9, #b7ea83);
 }
 .info {
-  min-width: 0;
-  flex: 1;
+  min-width: 200px;
+  flex: 1 1 220px;
 }
 .line1 {
   display: flex;
@@ -705,13 +715,15 @@ function colorHex(landType: number): string {
 }
 
 @media (max-width: 860px), (max-height: 500px) {
-  .action-wrap {
+  .action-wrap,
+  .action-wrap.has-folds {
     left: 0;
     right: 0;
     bottom: 0;
-    transform: none;
-    max-width: none;
+    z-index: 22;
+    display: block;
     width: 100%;
+    padding: 0;
   }
   .hint-pill {
     margin: 0 auto calc(var(--safe-bottom) + 10px);
@@ -723,6 +735,7 @@ function colorHex(landType: number): string {
     flex-wrap: wrap;
     gap: 7px 9px;
     width: 100%;
+    max-width: none;
     padding: 9px calc(var(--safe-right) + 12px) calc(var(--safe-bottom) + 11px)
       calc(var(--safe-left) + 12px);
     border-left: 0;
@@ -743,6 +756,7 @@ function colorHex(landType: number): string {
   }
   .info {
     flex: 1 1 0;
+    min-width: 0;
   }
   .line1 {
     font-size: 13px;

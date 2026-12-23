@@ -409,7 +409,8 @@ function fmtDays(sec: number): string {
   flex-direction: column;
   gap: 5px;
   width: 330px;
-  max-height: calc(100dvh - 210px);
+  /* 给底部操作条动态让位：--action-h 由 ActionBar 的 ResizeObserver 写入 */
+  max-height: max(120px, calc(100dvh - var(--safe-top) - 92px - var(--action-h, 90px) - 34px));
   overflow-y: auto;
   padding: 9px 9px 10px;
   font-family: var(--font-game);
