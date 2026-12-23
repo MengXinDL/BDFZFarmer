@@ -9,15 +9,19 @@ import { useUiStore } from '@/stores/ui'
 import { cellInfo, cellKey } from '@/game/core/state'
 import { getSpecies } from '@/game/config/species'
 import {
-  FIELD_HILL_GRID,
-  FIELD_PLANTS_PER_HILL,
-  FIELD_POP_PER_CELL,
-  outbreakPressureAt,
+  FIELD_SLOTS,
+  fieldDensityFactor,
+  fieldDiversityFactor,
+  fieldPlantIds,
+  fieldPopulation,
+  fieldPressureAt,
+  plantsPerUnitOf,
   remainingGrowthDays,
   stageYieldFactor,
   stationKnowledgePerSec,
   stationUpgradeCost,
 } from '@/game/core/plants'
+import type { PlantState } from '@/game/core/types'
 import { trialUpgradeCost } from '@/game/core/breed'
 import { LAND_INFOS } from '@/game/config/landInfo'
 import type { ILandInfo } from '@/game/core/landTypes'
@@ -75,21 +79,54 @@ const isGhost = computed(() => {
   return game.frontierSet.has(cellKey(s.x, s.y))
 })
 
-const plant = computed(() => {
-  const id = field.value?.plantId
-  return id ? game.plants[id] : undefined
+const plants = computed<PlantState[]>(() => {
+  const f = field.value
+  if (!f || f.use !== 'crop') return []
+  return fieldPlantIds(f)
+    .map((id) => game.plants[id])
+    .filter((p): p is PlantState => !!p)
 })
+// 首株（详细数据默认展示它；其它株在列表里点开单株卡）
+const plant = computed(() => plants.value[0])
 const species = computed(() => (plant.value ? getSpecies(plant.value.speciesId) : undefined))
 const ph = computed(() => plant.value?.phenotype)
-// 本格病虫害压力（按爆发原点距离衰减，体现田间扩散）
+const cropCount = computed(() => plants.value.length)
+const cropSpeciesCount = computed(() => new Set(plants.value.map((p) => p.speciesId)).size)
+const cropTitle = computed(() => {
+  const sp = species.value
+  if (!sp) return ''
+  return cropSpeciesCount.value > 1 ? `${sp.name} 等 ${cropSpeciesCount.value} 品系` : sp.name
+})
+const cropEq = computed(() => (field.value ? fieldPopulation(game, field.value) : 0))
+const cropUnit = computed(() => (plant.value ? plantsPerUnitOf(plant.value.speciesId) : 1))
+const cropMature = computed(() => plants.value.filter((p) => p.stage === 'mature').length)
+const cropSumYield = computed(() =>
+  plants.value.reduce((acc, p) => acc + (p.phenotype?.yieldPerSec ?? 0), 0),
+)
+const cropSumEarned = computed(() => plants.value.reduce((acc, p) => acc + p.earned, 0))
+const densityFactor = computed(() => fieldDensityFactor(field.value))
+const diversityFactor = computed(() => (field.value ? fieldDiversityFactor(game, field.value) : 1))
+// 本格实际病虫害压力（爆发扩散 × 疏密 × 间行多样性）
 const pestPressurePct = computed(() => {
   const f = field.value
-  return f ? Math.round(outbreakPressureAt(game, f.x, f.y, 'pest') * 100) : 0
+  return f ? Math.round(fieldPressureAt(game, f, 'pest') * 100) : 0
 })
 const diseasePressurePct = computed(() => {
   const f = field.value
-  return f ? Math.round(outbreakPressureAt(game, f.x, f.y, 'disease') * 100) : 0
+  return f ? Math.round(fieldPressureAt(game, f, 'disease') * 100) : 0
 })
+function stageOf(p: PlantState): string {
+  if (p.stage === 'mature') return '成熟'
+  if (p.stage === 'seedling') return '苗期'
+  if (p.stage === 'growing') return '生长期'
+  return '枯死'
+}
+function spOf(p: PlantState) {
+  return getSpecies(p.speciesId)
+}
+function openPlant(p: PlantState) {
+  ui.openPlantCard(p.id)
+}
 const purityTone = computed(() => {
   const p = plant.value?.purity ?? 0
   return p >= 100 ? 'is-pure' : p >= 80 ? 'is-near' : 'is-mix'
@@ -109,7 +146,7 @@ const stageLabel = computed(() => {
 const remainText = computed(() => {
   const p = plant.value
   if (!p) return ''
-  if (p.stage === 'mature') return `已成熟 · 种子累积 ${p.seedAccum.toFixed(1)} 粒`
+  if (p.stage === 'mature') return `已成熟 · 种子累积 ${p.seedAccum.toFixed(2)} 粒`
   const d = remainingGrowthDays(p)
   return Number.isFinite(d) ? `剩余约 ${d.toFixed(1)} 游戏日成熟` : '环境不适，停止生长'
 })
@@ -171,7 +208,7 @@ function landDesc(landType: number): string {
   return (LAND_INFOS as Record<number, ILandInfo>)[landType]?.description ?? ''
 }
 function fmtRate(n: number): string {
-  return n < 0.1 ? n.toFixed(2) : n.toFixed(1)
+  return n < 0.1 ? n.toFixed(3) : n.toFixed(2)
 }
 function fmtDays(sec: number): string {
   const d = sec / game.gameDaySeconds
@@ -228,8 +265,8 @@ function fmtDays(sec: number): string {
       </div>
     </section>
 
-    <!-- 作物 -->
-    <section v-if="plant && species && ph" class="fold" :class="{ open: folds.crop }">
+    <!-- 作物（3×3 共 9 个株位：可多株、可疏可密、可间行混种） -->
+    <section v-if="plants.length && species && ph" class="fold" :class="{ open: folds.crop }">
       <button
         class="fold-head"
         type="button"
@@ -240,36 +277,81 @@ function fmtDays(sec: number): string {
         <span class="fold-ico"><AppIcon name="sprout" :size="14" /></span>
         <span class="fold-t">作物</span>
         <span class="fold-s">
-          {{ species.name }} #{{ plant.id }} · {{ stageLabel }} {{ Math.floor(plant.growth * 100) }}% · 纯度
-          {{ ph.purity }}%
+          {{ cropTitle }} · {{ cropCount }}/{{ FIELD_SLOTS }} 株位 · 熟 {{ cropMature }}/{{ cropCount }} ·
+          当量约 {{ cropEq }} 株
         </span>
         <span class="fold-arrow" :class="{ closed: !folds.crop }">▾</span>
       </button>
       <div v-if="folds.crop" id="fold-crop" class="fold-body">
         <div class="kvs">
-          <div><em>品种</em><b>{{ species.name }} · #{{ plant.id }}</b></div>
-          <div><em>群体</em><b>约 {{ FIELD_POP_PER_CELL }} 株（{{ FIELD_HILL_GRID }}×{{ FIELD_HILL_GRID }} 穴 ×{{ FIELD_PLANTS_PER_HILL }} 株）</b></div>
+          <div><em>株位</em><b>{{ cropCount }}/{{ FIELD_SLOTS }}（空 {{ FIELD_SLOTS - cropCount }} 位）</b></div>
+          <div><em>群体当量</em><b>约 {{ cropEq }} 株（每株当量 {{ cropUnit }} 株）</b></div>
+          <div><em>合计产出</em><b>¥{{ cropSumYield.toFixed(3) }}/秒</b></div>
+          <div><em>已产经费</em><b>¥{{ cropSumEarned.toFixed(2) }}</b></div>
           <div>
-            <em>纯度</em>
-            <b><span class="purity" :class="purityTone">{{ ph.purity }}% · {{ purityLabel }}</span></b>
+            <em>疏密系数</em>
+            <b>×{{ densityFactor.toFixed(2) }}（{{ cropCount }} 株：稀植病虫害压力更低）</b>
           </div>
-          <div><em>阶段</em><b>{{ stageLabel }} {{ Math.floor(plant.growth * 100) }}%</b></div>
-          <div><em>熟期</em><b>{{ ph.growthDays.toFixed(1) }} 游戏日</b></div>
-          <div><em>株高</em><b>{{ ph.height.toFixed(1) }} cm</b></div>
-          <div><em>产出</em><b>¥{{ ph.yieldPerSec.toFixed(2) }}/秒</b></div>
-          <div><em>当前产出系数</em><b>×{{ stageYieldFactor(plant.stage).toFixed(2) }}</b></div>
-          <div><em>产种</em><b>{{ ph.seedPerSec.toFixed(2) }} 粒/秒</b></div>
-          <div><em>环境系数</em><b>×{{ ph.envFactor.combined.toFixed(2) }}</b></div>
-          <div><em>已产经费</em><b>¥{{ plant.earned.toFixed(1) }}</b></div>
-          <div><em>种子累积</em><b>{{ plant.seedAccum.toFixed(1) }} 粒</b></div>
           <div>
-            <em>留种</em>
-            <b>{{ plant.seedHarvested ? '已留过种（每株一次）' : plant.stage === 'mature' ? '可留种 / 杂交' : '成熟后可留种' }}</b>
+            <em>间行效应</em>
+            <b>{{ diversityFactor < 1 ? '混种 ≥2 品系 · 病虫害压力 ×0.75' : '单一品系 · 无间行屏障' }}</b>
           </div>
-          <div><em>杂种优势</em><b>+{{ (ph.heterosisPct ?? 0).toFixed(0) }}%</b></div>
-          <div><em>进程</em><b>{{ remainText }}</b></div>
-          <div><em>本格虫害压力</em><b>{{ pestPressurePct }}%{{ pestPressurePct > 0 ? `（约 ${Math.round((pestPressurePct / 100) * FIELD_POP_PER_CELL)} 株受害）` : '' }}</b></div>
-          <div><em>本格病害压力</em><b>{{ diseasePressurePct }}%{{ diseasePressurePct > 0 ? `（约 ${Math.round((diseasePressurePct / 100) * FIELD_POP_PER_CELL)} 株受害）` : '' }}</b></div>
+          <div>
+            <em>本格虫害压力</em>
+            <b>{{ pestPressurePct }}%{{ pestPressurePct > 0 ? `（约 ${Math.round((pestPressurePct / 100) * cropEq)} 株当量受害）` : '' }}</b>
+          </div>
+          <div>
+            <em>本格病害压力</em>
+            <b>{{ diseasePressurePct }}%{{ diseasePressurePct > 0 ? `（约 ${Math.round((diseasePressurePct / 100) * cropEq)} 株当量受害）` : '' }}</b>
+          </div>
+        </div>
+
+        <div class="fold-sub">
+          <h5>各株（{{ cropCount }} 株 · 点开单株卡可前后切换）</h5>
+          <div class="cell-plants">
+            <button
+              v-for="p in plants"
+              :key="p.id"
+              class="cell-plant"
+              type="button"
+              @click="openPlant(p)"
+            >
+              <span class="cp-id">#{{ p.id }}</span>
+              <span class="cp-name">{{ spOf(p).name }}</span>
+              <span class="cp-meta">
+                {{ stageOf(p) }} {{ Math.floor(p.growth * 100) }}% · 纯度 {{ p.purity }}% · ¥{{
+                  (p.phenotype?.yieldPerSec ?? 0).toFixed(3)
+                }}/秒{{ p.seedHarvested ? ' · 已留种' : '' }}
+              </span>
+              <span class="cp-arrow">›</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="fold-sub">
+          <h5>首株详情 #{{ plant.id }}（{{ species.name }}）</h5>
+          <div class="kvs">
+            <div><em>品种</em><b>{{ species.name }} · #{{ plant.id }} · 株位 {{ (plant.slotInField ?? 0) + 1 }}</b></div>
+            <div>
+              <em>纯度</em>
+              <b><span class="purity" :class="purityTone">{{ ph.purity }}% · {{ purityLabel }}</span></b>
+            </div>
+            <div><em>阶段</em><b>{{ stageLabel }} {{ Math.floor(plant.growth * 100) }}%</b></div>
+            <div><em>熟期</em><b>{{ ph.growthDays.toFixed(1) }} 游戏日</b></div>
+            <div><em>株高</em><b>{{ ph.height.toFixed(1) }} cm</b></div>
+            <div><em>产出</em><b>¥{{ ph.yieldPerSec.toFixed(3) }}/秒（本株当量 {{ cropUnit }} 株）</b></div>
+            <div><em>当前产出系数</em><b>×{{ stageYieldFactor(plant.stage).toFixed(2) }}</b></div>
+            <div><em>产种</em><b>{{ ph.seedPerSec.toFixed(3) }} 粒/秒</b></div>
+            <div><em>环境系数</em><b>×{{ ph.envFactor.combined.toFixed(2) }}</b></div>
+            <div><em>已产经费</em><b>¥{{ plant.earned.toFixed(2) }}</b></div>
+            <div><em>种子累积</em><b>{{ plant.seedAccum.toFixed(2) }} 粒</b></div>
+            <div>
+              <em>留种</em>
+              <b>{{ plant.seedHarvested ? '已留过种（每株一次）' : plant.stage === 'mature' ? '可留种 / 杂交' : '成熟后可留种' }}</b>
+            </div>
+            <div><em>杂种优势</em><b>+{{ (ph.heterosisPct ?? 0).toFixed(0) }}%</b></div>
+            <div><em>进程</em><b>{{ remainText }}</b></div>
+          </div>
         </div>
 
         <div class="fold-sub">
@@ -313,7 +395,9 @@ function fmtDays(sec: number): string {
             <div><em>病害损伤</em><b>{{ Math.round(ph.diseaseDamage * 100) }}%</b></div>
           </div>
         </div>
-        <p class="fold-note">基因型未知（需在实验室检测揭示）· 点下方「单株」可打开单株卡。</p>
+        <p class="fold-note">
+          一粒种子一株 · 3×3 共 {{ FIELD_SLOTS }} 株位；疏密与间行混种影响病虫害压力。基因型未知（需在实验室检测揭示）。
+        </p>
       </div>
     </section>
 
@@ -493,6 +577,56 @@ function fmtDays(sec: number): string {
 }
 .fold-arrow.closed {
   transform: rotate(-90deg);
+}
+.cell-plants {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.cell-plant {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  min-height: 30px;
+  padding: 3px 6px;
+  border-radius: 9px;
+  border: 1.5px solid rgba(182, 120, 64, 0.35);
+  background: rgba(255, 255, 255, 0.72);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  color: var(--brown-800);
+}
+.cell-plant:active {
+  transform: translateY(1px);
+}
+.cp-id {
+  flex: none;
+  font-size: 10px;
+  font-weight: 900;
+  color: var(--brown-700);
+}
+.cp-name {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 900;
+}
+.cp-meta {
+  flex: 1;
+  min-width: 0;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cp-arrow {
+  flex: none;
+  font-size: 13px;
+  font-weight: 900;
+  color: var(--brown-600);
 }
 .fold-body {
   padding: 2px 8px 8px;

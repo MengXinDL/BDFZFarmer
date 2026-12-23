@@ -3,7 +3,8 @@ import { computed } from 'vue'
 import { useGameStore } from '@/stores/game'
 import { useUiStore } from '@/stores/ui'
 import { getSpecies } from '@/game/config/species'
-import { FIELD_POP_PER_CELL, remainingGrowthDays } from '@/game/core/plants'
+import { FIELD_SLOTS, fieldPlantIds, fieldPopulation, plantsPerUnitOf, remainingGrowthDays } from '@/game/core/plants'
+import { cellKey } from '@/game/core/state'
 import AppIcon from './AppIcon.vue'
 
 const game = useGameStore()
@@ -12,6 +13,27 @@ const ui = useUiStore()
 const plant = computed(() => (ui.plantCardId ? game.plants[ui.plantCardId] : undefined))
 const species = computed(() => (plant.value ? getSpecies(plant.value.speciesId) : undefined))
 const ph = computed(() => plant.value?.phenotype)
+const field = computed(() =>
+  plant.value ? game.fields[cellKey(plant.value.x, plant.value.y)] : undefined,
+)
+// 普通农田同格各株：可前后切换（试验田不适用，保持原来的返回栈）
+const siblings = computed<string[]>(() => {
+  const p = plant.value
+  if (!p || p.inTrial || !field.value || field.value.use !== 'crop') return []
+  return fieldPlantIds(field.value)
+})
+const sibIndex = computed(() => siblings.value.indexOf(plant.value?.id ?? ''))
+const unit = computed(() => (plant.value ? plantsPerUnitOf(plant.value.speciesId) : 1))
+const fieldEq = computed(() =>
+  field.value && field.value.use === 'crop' ? fieldPopulation(game, field.value) : unit.value,
+)
+function stepSibling(d: number) {
+  const arr = siblings.value
+  if (arr.length < 2) return
+  const i = (sibIndex.value + d + arr.length) % arr.length
+  const id = arr[i]
+  if (id) ui.openPlantCard(id)
+}
 
 const stageLabel = computed(() => {
   const p = plant.value
@@ -34,7 +56,7 @@ const purityLabel = computed(() => {
 const remainText = computed(() => {
   const p = plant.value
   if (!p) return ''
-  if (p.stage === 'mature') return `种子累积 ${p.seedAccum.toFixed(1)} 粒`
+  if (p.stage === 'mature') return `种子累积 ${p.seedAccum.toFixed(2)} 粒`
   const d = remainingGrowthDays(p)
   return Number.isFinite(d) ? `剩余约 ${d.toFixed(1)} 游戏日成熟` : '环境不适，停止生长'
 })
@@ -58,6 +80,11 @@ const tags = computed(() => {
       <b>{{ species.name }}</b>
       <span class="pc-id">#{{ plant.id }}</span>
       <span class="pc-purity" :class="purityTone">纯度 {{ ph.purity }}% · {{ purityLabel }}</span>
+      <span v-if="siblings.length > 1" class="pc-switch">
+        <button type="button" aria-label="同格上一株" @click="stepSibling(-1)">‹</button>
+        <span>{{ sibIndex + 1 }}/{{ siblings.length }}</span>
+        <button type="button" aria-label="同格下一株" @click="stepSibling(1)">›</button>
+      </span>
     </div>
 
     <div class="pc-progress">
@@ -68,12 +95,16 @@ const tags = computed(() => {
     <div class="pc-grid">
       <div><em>株高</em><b>{{ ph.height.toFixed(1) }} cm</b></div>
       <div><em>熟期</em><b>{{ ph.growthDays.toFixed(1) }} 游戏日</b></div>
-      <div><em>产出</em><b>¥{{ ph.yieldPerSec.toFixed(2) }}/秒</b></div>
-      <div><em>产种</em><b>{{ ph.seedPerSec.toFixed(2) }} 粒/秒</b></div>
+      <div><em>产出</em><b>¥{{ ph.yieldPerSec.toFixed(3) }}/秒</b></div>
+      <div><em>产种</em><b>{{ ph.seedPerSec.toFixed(3) }} 粒/秒</b></div>
       <div><em>环境系数</em><b>×{{ ph.envFactor.combined.toFixed(2) }}</b></div>
-      <div><em>已产经费</em><b>¥{{ plant.earned.toFixed(1) }}</b></div>
-      <div><em>群体</em><b>{{ plant.inTrial ? '试验小区 1 品系' : `约 ${FIELD_POP_PER_CELL} 株/格` }}</b></div>
-      <div><em>受损株</em><b>约 {{ Math.round((ph.pestDamage + ph.diseaseDamage) * (plant.inTrial ? 3 : FIELD_POP_PER_CELL)) }} 株</b></div>
+      <div><em>已产经费</em><b>¥{{ plant.earned.toFixed(2) }}</b></div>
+      <div class="pc-wide">
+        <em>群体</em>
+        <b v-if="plant.inTrial">试验小区 · 每株当量 {{ unit }} 株</b>
+        <b v-else>本格 {{ siblings.length }}/{{ FIELD_SLOTS }} 株位 · 约 {{ fieldEq }} 株当量（本株 {{ unit }} 株）</b>
+      </div>
+      <div><em>受损株</em><b>约 {{ Math.round((ph.pestDamage + ph.diseaseDamage) * unit) }} 株当量</b></div>
     </div>
 
     <div class="pc-sec">
@@ -123,8 +154,10 @@ const tags = computed(() => {
   right: calc(var(--safe-right) + 16px);
   top: calc(var(--safe-top) + 92px);
   width: 306px;
+  max-width: calc(100vw - 24px);
   max-height: calc(100dvh - 130px);
   overflow-y: auto;
+  overflow-x: hidden;
   padding: 12px 14px 13px;
   border-radius: 20px;
   font-family: var(--font-game);
@@ -159,6 +192,33 @@ const tags = computed(() => {
 .pc-close:active {
   transform: translateY(2px);
   box-shadow: 0 1px 0 var(--brown-700);
+}
+.pc-switch {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 900;
+  color: var(--brown-700);
+}
+.pc-switch button {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-radius: 8px;
+  border: 1.5px solid var(--brown-500);
+  background: linear-gradient(180deg, #fff8e6, #ffe7b8);
+  color: var(--brown-800);
+  font-family: inherit;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+.pc-switch button:active {
+  transform: translateY(1px);
 }
 .pc-name {
   display: flex;
@@ -255,6 +315,13 @@ const tags = computed(() => {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.pc-grid > .pc-wide {
+  grid-column: 1 / -1;
+}
+.pc-grid > .pc-wide b {
+  white-space: normal;
+  line-height: 1.35;
+}
 .pc-sec {
   margin-top: 9px;
 }
@@ -317,9 +384,10 @@ const tags = computed(() => {
     left: auto;
     right: 8px;
     top: auto;
-    bottom: calc(var(--safe-bottom) + 148px);
-    width: min(240px, 64vw);
-    max-height: 44dvh;
+    /* 跟随底部操作条实际高度（ActionBar ResizeObserver 写入）避让 */
+    bottom: calc(var(--safe-bottom) + var(--action-h, 148px) + 10px);
+    width: min(250px, 68vw);
+    max-height: 42dvh;
     padding: 10px 11px 11px;
     border-radius: 18px;
   }

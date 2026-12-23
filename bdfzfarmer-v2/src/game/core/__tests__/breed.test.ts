@@ -223,14 +223,14 @@ describe('M3 自交留种', () => {
 })
 
 describe('M3 试验田', () => {
-  it('建田扣 300、4 小区；升级扩到 8 小区扣 300', () => {
+  it('建田扣 33、4 小区；升级扩到 8 小区扣 33（v0.19 尺度）', () => {
     const s = fresh()
-    s.money = 200
+    s.money = 20
     expect(buildTrial(s, 0, 0).ok).toBe(false)
-    s.money = 1000
+    s.money = 100
     const res = buildTrial(s, 0, 0)
     expect(res.ok).toBe(true)
-    expect(s.money).toBe(700)
+    expect(s.money).toBe(100 - TRIAL_BUILD_COST)
     const f = s.fields['0,0']!
     expect(f.use).toBe('trial')
     expect(f.trial!.level).toBe(1)
@@ -238,10 +238,10 @@ describe('M3 试验田', () => {
     expect(trialPlotCount(1)).toBe(4)
     const up = upgradeTrial(s, 0, 0)
     expect(up.ok).toBe(true)
-    expect(s.money).toBe(400)
+    expect(s.money).toBe(100 - TRIAL_BUILD_COST - trialUpgradeCost(1))
     expect(f.trial!.level).toBe(2)
     expect(f.trial!.plots).toHaveLength(8)
-    expect(trialUpgradeCost(2)).toBe(600)
+    expect(trialUpgradeCost(2)).toBe(67)
   })
 
   it('小区播种 3 株、逐株个体不同、不产经费、成熟可单株留种', () => {

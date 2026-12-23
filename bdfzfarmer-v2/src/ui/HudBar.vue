@@ -15,9 +15,15 @@ const freq = computed({
 })
 
 function fmtRate(n: number): string {
-  if (n < 0.1) return n.toFixed(2)
-  if (n < 10) return n.toFixed(1)
+  if (n < 0.1) return n.toFixed(3)
+  if (n < 10) return n.toFixed(2)
   return String(Math.round(n))
+}
+// v0.19 经济尺度更小：<10 显示 1 位小数，避免前期长期显示 ¥0 / 0 知识
+function fmtAmount(n: number): string {
+  if (n >= 100) return String(Math.floor(n))
+  const v = Math.round(n * 10) / 10
+  return Number.isInteger(v) ? String(v) : v.toFixed(1)
 }
 
 function toggleTask() {
@@ -75,8 +81,8 @@ function askReset() {
           <span class="res-body">
             <em>经费</em>
             <b>
-              ¥{{ Math.floor(game.money) }}
-              <i v-if="game.moneyPerSec >= 0.05" class="rate">+{{ game.moneyPerSec.toFixed(1) }}</i>
+              ¥{{ fmtAmount(game.money) }}
+              <i v-if="game.moneyPerSec >= 0.005" class="rate">+{{ fmtRate(game.moneyPerSec) }}</i>
             </b>
           </span>
         </div>
@@ -85,8 +91,8 @@ function askReset() {
           <span class="res-body">
             <em>知识</em>
             <b>
-              {{ Math.floor(game.knowledge) }}
-              <i v-if="game.knowledgePerSec >= 0.01" class="rate">+{{ fmtRate(game.knowledgePerSec) }}</i>
+              {{ fmtAmount(game.knowledge) }}
+              <i v-if="game.knowledgePerSec >= 0.001" class="rate">+{{ fmtRate(game.knowledgePerSec) }}</i>
             </b>
           </span>
         </div>

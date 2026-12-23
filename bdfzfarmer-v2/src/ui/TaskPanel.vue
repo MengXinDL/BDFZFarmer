@@ -10,12 +10,12 @@ const game = useGameStore()
 const ui = useUiStore()
 
 const tasks: { id: TaskId; name: string; desc: string; reward: string }[] = [
-  { id: 'T1', name: '建站与第一株成熟', desc: '建 1 座试验站，并让 1 株作物长到成熟', reward: '知识 200' },
-  { id: 'T2', name: '试验田与单株选择', desc: '建试验田 → 小区播种 → 散点选株并留种', reward: '经费 500' },
-  { id: 'T3', name: '育种台与回交', desc: '自交 / 杂交 / 回交多代选育（待解锁）', reward: '知识 500' },
-  { id: 'T4', name: '组培与 DH', desc: '实验室配培养基 → 花药培养 → 加倍槽得纯系', reward: '知识 800' },
-  { id: 'T5', name: '远缘杂交与多倍体', desc: '山羊草 × 野生一粒 → 加倍 → 野生二粒 → 小麦', reward: '经费 2000' },
-  { id: 'T6', name: '诱变与检测', desc: '诱变台 → 电泳检测 → 转化间 / 气候室', reward: '经费 3000' },
+  { id: 'T1', name: '建站与第一株成熟', desc: '建 1 座试验站，并让 1 株作物长到成熟', reward: '知识 22' },
+  { id: 'T2', name: '试验田与单株选择', desc: '建试验田 → 小区播种 → 散点选株并留种', reward: '经费 56' },
+  { id: 'T3', name: '育种台与回交', desc: '自交 / 杂交 / 回交多代选育（待解锁）', reward: '知识 56' },
+  { id: 'T4', name: '组培与 DH', desc: '实验室配培养基 → 花药培养 → 加倍槽得纯系', reward: '知识 89' },
+  { id: 'T5', name: '远缘杂交与多倍体', desc: '山羊草 × 野生一粒 → 加倍 → 野生二粒 → 小麦', reward: '经费 222' },
+  { id: 'T6', name: '诱变与检测', desc: '诱变台 → 电泳检测 → 转化间 / 气候室', reward: '经费 333' },
   { id: 'T7', name: '转基因与回交转育 / 三系制种', desc: 'Bt 转化 → 回交转育；不育系 / 保持系 / 恢复系 → 制种小区', reward: '成就 + 全图鉴' },
 ]
 

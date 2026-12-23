@@ -5,6 +5,7 @@ import { useUiStore } from '@/stores/ui'
 import { getSpecies } from '@/game/config/species'
 import { CROSS_KNOWLEDGE_COST, TRIAL_BUILD_COST, harvestSeedCount } from '@/game/core/breed'
 import { effectiveFertility, pollenFertile } from '@/game/core/genetics'
+import { fieldPlantIds } from '@/game/core/plants'
 import type { PlantState } from '@/game/core/types'
 import AppIcon from './AppIcon.vue'
 
@@ -40,11 +41,11 @@ interface HubTrialRow {
 const hubPlants = computed<HubPlantRow[]>(() => {
   const rows: HubPlantRow[] = []
   for (const f of game.ownedFields) {
-    const id = f.plantId
-    if (!id) continue
-    const p = game.plants[id]
-    if (!p) continue
-    const sp = getSpecies(p.speciesId)
+    if (f.use !== 'crop') continue
+    for (const id of fieldPlantIds(f)) {
+      const p = game.plants[id]
+      if (!p) continue
+      const sp = getSpecies(p.speciesId)
     let blocked = ''
     if (p.stage !== 'mature' || p.growth < 1) {
       blocked = `未成熟（${Math.floor(p.growth * 100)}%）`
@@ -53,14 +54,15 @@ const hubPlants = computed<HubPlantRow[]>(() => {
     } else if (!p.phenotype || p.phenotype.fertilityProb <= 0) {
       blocked = '不育，不能作母本'
     }
-    rows.push({
-      id: p.id,
-      name: `${sp.name} #${p.id}`,
-      sub: `(${f.x},${f.y}) · 纯度 ${p.purity}% · 第 ${p.generation} 代 · ${
-        p.stage === 'mature' ? '成熟' : '生长期'
-      } · 株高 ${p.phenotype ? Math.round(p.phenotype.height) : '—'}cm`,
-      blocked,
-    })
+      rows.push({
+        id: p.id,
+        name: `${sp.name} #${p.id}`,
+        sub: `(${f.x},${f.y}) 株位${(p.slotInField ?? 0) + 1} · 纯度 ${p.purity}% · 第 ${p.generation} 代 · ${
+          p.stage === 'mature' ? '成熟' : '生长期'
+        } · 株高 ${p.phenotype ? Math.round(p.phenotype.height) : '—'}cm`,
+        blocked,
+      })
+    }
   }
   return rows
 })

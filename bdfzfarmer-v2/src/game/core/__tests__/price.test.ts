@@ -50,7 +50,7 @@ describe('地价：多项式上涨 + 土地质量浮动', () => {
     for (let d = 0; d <= 30; d++) {
       const c = unlockBaseCost(d, 1)
       expect(c).toBeGreaterThan(prev)
-      expect(c).toBeCloseTo(8 + 12 * d + 4 * d * d, 10)
+      expect(c).toBeCloseTo(1 + 1.3 * d + 0.44 * d * d, 10)
       prev = c
     }
     // 二次增长而非指数爆炸：30 格基础价仍只有几千
@@ -59,9 +59,10 @@ describe('地价：多项式上涨 + 土地质量浮动', () => {
 
   it('中心阶梯系数：第 2/3 个中心的地价更贵', () => {
     const d = 5
-    expect(unlockBaseCost(d, 1)).toBeCloseTo(168, 10)
-    expect(unlockBaseCost(d, 2)).toBeCloseTo(168 * 1.5, 10)
-    expect(unlockBaseCost(d, 3)).toBeCloseTo(168 * 2, 10)
+    const b1 = 1 + 1.3 * d + 0.44 * d * d
+    expect(unlockBaseCost(d, 1)).toBeCloseTo(b1, 10)
+    expect(unlockBaseCost(d, 2)).toBeCloseTo(b1 * 1.5, 10)
+    expect(unlockBaseCost(d, 3)).toBeCloseTo(b1 * 2, 10)
   })
 
   it('土地质量：适温适中湿最贵，极端冷热/干湿更便宜', () => {
@@ -77,20 +78,20 @@ describe('地价：多项式上涨 + 土地质量浮动', () => {
     expect(landQualityScore(1.5, 0.5)).toBeCloseTo(1, 5)
   })
 
-  it('unlockCost 按最近中心计算并取整到 5', () => {
+  it('unlockCost 按最近中心计算并取整到 1（v0.19 尺度）', () => {
     const c = unlockCost(1, 0, origin, 1.5, 0.5)
-    expect(c % 5).toBe(0)
-    expect(c).toBe(40) // 24 × 1.6 = 38.4 → 40
+    expect(c % 1).toBe(0)
+    expect(c).toBe(4) // 2.3 × 1.6 = 3.68 → 4
     const far = unlockCost(10, 0, origin, 1.5, 0.5)
     expect(far).toBeGreaterThan(c)
     // 同样的相对位置，若中心在 (20,0) tier 2，价格用新中心距离与阶梯
     const aroundNew = unlockCost(21, 0, { x: 20, y: 0, tier: 2 }, 1.5, 0.5)
-    expect(aroundNew).toBe(round5(unlockBaseCost(1, 2) * 1.6))
+    expect(aroundNew).toBe(round1(unlockBaseCost(1, 2) * 1.6))
   })
 })
 
-function round5(v: number) {
-  return Math.round(v / 5) * 5
+function round1(v: number) {
+  return Math.round(v)
 }
 
 describe('远方新中心', () => {
@@ -103,13 +104,13 @@ describe('远方新中心', () => {
     const near = centerEstablishCost(15, 0)
     const far = centerEstablishCost(30, 0)
     expect(far).toBeGreaterThan(near)
-    expect(near % 10).toBe(0)
+    expect(near % 1).toBe(0)
     // 第一个新建中心（existing=1，因为已有初始中心）
     const second = centerEstablishCost(15, 1)
     const third = centerEstablishCost(15, 2)
     expect(second).toBeGreaterThan(near)
     expect(third).toBeGreaterThan(second)
-    expect(second).toBeCloseTo(round10((1200 + 60 * 15 + 225) * 1.5), 10)
+    expect(second).toBeCloseTo(round10((133 + 6.7 * 15 + 0.11 * 225) * 1.5), 10)
   })
 
   it('真实坐标下的解锁价格与地形一致（陆地非零、均可负担范围内）', () => {
@@ -124,5 +125,5 @@ describe('远方新中心', () => {
 })
 
 function round10(v: number) {
-  return Math.round(v / 10) * 10
+  return Math.round(v)
 }

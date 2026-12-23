@@ -56,7 +56,7 @@ describe('M1 状态与浮岛', () => {
   it('cellInfo：价格取最近中心、含地形、可买价为正且取整到 5', () => {
     const s = createInitialState()
     const info = cellInfo(s, 1, 0)
-    expect(info.price % 5).toBe(0)
+    expect(info.price % 1).toBe(0)
     expect(info.price).toBeGreaterThan(0)
     expect(info.center.id).toBe('center-0')
     expect(info.info.name.length).toBeGreaterThan(0)
@@ -82,11 +82,11 @@ describe('引导配置与奖励', () => {
     expect(nextGuideStep('buy-neighbor')).toBeNull()
   })
 
-  it('引导总奖励 = 经费 300 + 种子袋 3 + 知识 100（分布到各步）', () => {
+  it('引导总奖励 = 经费 36 + 种子袋 27 + 知识 11（v0.19 尺度）', () => {
     expect(GUIDE_TOTAL_REWARD).toEqual({
-      money: 300,
-      knowledge: 100,
-      starterSeeds: 3,
+      money: 36,
+      knowledge: 11,
+      starterSeeds: 27,
       fastForwardTickets: 0,
     })
   })
@@ -95,14 +95,14 @@ describe('引导配置与奖励', () => {
     const s = createInitialState()
     s.tutorial.guideRewarded = ['pan', 'zoom']
     const rest = remainingGuideReward(s.tutorial)
-    expect(rest.money).toBe(200)
-    expect(rest.starterSeeds).toBe(3)
-    expect(rest.knowledge).toBe(100)
+    expect(rest.money).toBe(24)
+    expect(rest.starterSeeds).toBe(27)
+    expect(rest.knowledge).toBe(11)
     grantReward(s, rest)
-    expect(s.money).toBe(200)
-    expect(s.starterSeeds).toBe(4) // 初始 1 粒 + 引导奖励 3 粒
-    expect(s.knowledge).toBe(100)
-    expect(s.lots['lot-0']!.count).toBe(4)
+    expect(s.money).toBe(24)
+    expect(s.starterSeeds).toBe(36) // 初始 9 粒 + 引导奖励 27 粒
+    expect(s.knowledge).toBe(11)
+    expect(s.lots['lot-0']!.count).toBe(36)
   })
 })
 

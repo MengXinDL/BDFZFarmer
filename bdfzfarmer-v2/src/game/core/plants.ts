@@ -12,33 +12,31 @@ import { calcPhenotype } from './phenotype'
 import { STARTER_LOT_ID } from './lots'
 import { cellKey, emptyOutbreak } from './state'
 import type { Environment, Outbreak, OutbreakState, Phenotype, PlantState, SeedLot } from './types'
-import type { GameState } from './state'
+import type { FieldState, GameState } from './state'
 
 export type { Outbreak, OutbreakState }
 
 // ---------- 数值常量 ----------
 
-/** 建试验站费用（money） */
-export const STATION_BUILD_COST = 120
-/** 试验站升级费用：100 × e^level（level 为当前等级） */
+/** 建试验站费用（money；v0.19 全尺度 ÷9：原 120 → 13） */
+export const STATION_BUILD_COST = 13
+/** 试验站升级费用：原 100 × e^level 按 v0.19 尺度 ÷9（Lv1→2 约 30） */
 export function stationUpgradeCost(level: number): number {
-  return Math.round(100 * Math.exp(level))
+  return Math.round((100 * Math.exp(level)) / 9)
 }
-/** 试验站每秒知识产出：0.08 × 2.8^(level-1)（Lv1 ≈ 0.08/s，1 游戏日约 48 知识） */
+/** 试验站每秒知识产出：原 0.08 × 2.8^(level-1) 按 v0.19 尺度 ÷9（Lv1 ≈ 0.0089/s，1 游戏日约 5.3 知识） */
 export function stationKnowledgePerSec(level: number): number {
-  return 0.08 * Math.pow(2.8, level - 1)
+  return (0.08 / 9) * Math.pow(2.8, level - 1)
 }
 
-// ---------- 普通农田群体（每格一小片田） ----------
+// ---------- 普通农田：3×3 株位（一粒种子一株，可疏可密 / 间行） ----------
 
-/** 每格显示 3×3 穴；每显示一株代表 10 株真实作物 → 每格约 90 株 */
-export const FIELD_HILL_GRID = 3
-export const FIELD_PLANTS_PER_HILL = 10
-export const FIELD_HILLS = FIELD_HILL_GRID * FIELD_HILL_GRID
-export const FIELD_POP_PER_CELL = FIELD_HILLS * FIELD_PLANTS_PER_HILL
+/** 每格 3×3 共 9 个株位（每株一个独立植株对象，播种 1 粒长 1 株） */
+export const FIELD_SLOT_GRID = 3
+export const FIELD_SLOTS = FIELD_SLOT_GRID * FIELD_SLOT_GRID
 
-/** 3×3 穴在田格内的偏移与缩放（渲染用；让每格看起来是一片田而不是一株） */
-export const FIELD_HILL_LAYOUT: ReadonlyArray<{ ox: number; oz: number; scale: number }> = (() => {
+/** 9 个株位在田格内的偏移与渲染缩放（让每株独立可见，满格仍是一小片田） */
+export const FIELD_SLOT_LAYOUT: ReadonlyArray<{ ox: number; oz: number; scale: number }> = (() => {
   const out: Array<{ ox: number; oz: number; scale: number }> = []
   const coords = [-0.27, 0, 0.27]
   const scales = [0.52, 0.46, 0.5, 0.47, 0.54, 0.48, 0.5, 0.45, 0.51]
@@ -51,6 +49,105 @@ export const FIELD_HILL_LAYOUT: ReadonlyArray<{ ox: number; oz: number; scale: n
   }
   return out
 })()
+/** 旧名兼容（v0.18 曾称“穴”）；等同于 FIELD_SLOT_LAYOUT */
+export const FIELD_HILL_LAYOUT = FIELD_SLOT_LAYOUT
+
+/** 稀疏/密植对病虫害的放大：1 株时 ×0.65，满 9 株 ×1.0（线性插值，体现疏密差异） */
+export const FIELD_DENSITY_MIN_FACTOR = 0.65
+/** 同格 2 个及以上品系（间行混种）时的病虫害压力系数（多样性屏障） */
+export const FIELD_DIVERSITY_PRESSURE_FACTOR = 0.75
+
+/** 某物种每个「一株」对象代表多少真实株（默认 1，如未来果树；大田密植作物配置为 10） */
+export function plantsPerUnitOf(speciesId: string): number {
+  return getSpecies(speciesId).plantsPerUnit ?? 1
+}
+
+/** 读某格全部非空株位植株 ID（按株位 0..8 顺序） */
+export function fieldPlantIds(field: FieldState | undefined): string[] {
+  return fieldSlotIds(field).filter((x): x is string => !!x)
+}
+
+/** 读某格固定 9 株位（空位 null） */
+export function fieldSlotIds(field: FieldState | undefined): Array<string | null> {
+  const slots: Array<string | null> = Array(FIELD_SLOTS).fill(null)
+  if (!field) return slots
+  if (Array.isArray(field.plantIds)) {
+    const n = Math.min(FIELD_SLOTS, field.plantIds.length)
+    for (let i = 0; i < n; i++) slots[i] = field.plantIds[i] ?? null
+  } else if (field.plantId) {
+    // 旧结构（单株）兜底：放到 0 号株位
+    slots[0] = field.plantId
+  }
+  return slots
+}
+
+/** 本格已种株数（对象数，0..9） */
+export function fieldPlantCount(field: FieldState | undefined): number {
+  return fieldPlantIds(field).length
+}
+
+/** 下一个空株位序号；满格返回 -1 */
+export function fieldFreeSlot(field: FieldState | undefined): number {
+  return fieldSlotIds(field).indexOf(null)
+}
+
+export function fieldHasPlants(field: FieldState | undefined): boolean {
+  return fieldPlantCount(field) > 0
+}
+
+/** 同步写入株位数组并维护兼容字段 plantId（首个非空株） */
+function writeFieldSlots(field: FieldState, slots: Array<string | null>): void {
+  field.plantIds = slots
+  const first = slots.find((x): x is string => !!x)
+  if (first) field.plantId = first
+  else delete field.plantId
+}
+
+/** 本格当量群体（真实株数 = Σ 各株所在物种 plantsPerUnit） */
+export function fieldPopulation(state: Pick<GameState, 'plants'>, field: FieldState): number {
+  let n = 0
+  for (const id of fieldPlantIds(field)) {
+    const p = state.plants[id]
+    if (p) n += plantsPerUnitOf(p.speciesId)
+  }
+  return n
+}
+
+/** 疏密系数：稀植病虫害压力低、密植更易株间传播（仅普通农田生效） */
+export function fieldDensityFactor(field: FieldState | undefined): number {
+  if (!field || field.use !== 'crop') return 1
+  const n = fieldPlantCount(field)
+  if (n <= 0) return 1
+  return FIELD_DENSITY_MIN_FACTOR + (1 - FIELD_DENSITY_MIN_FACTOR) * (n / FIELD_SLOTS)
+}
+
+/** 同格不同品系数（按物种 + 基因型区分；用于间行混种的多样性效应） */
+export function fieldVarietyCount(state: Pick<GameState, 'plants'>, field: FieldState): number {
+  const set = new Set<string>()
+  for (const id of fieldPlantIds(field)) {
+    const p = state.plants[id]
+    if (!p) continue
+    set.add(`${p.speciesId}|${JSON.stringify(p.genotype)}`)
+  }
+  return set.size
+}
+
+/** 间行系数：同格 ≥2 个品系混种 → 病虫害压力 ×0.75；单一品系 ×1 */
+export function fieldDiversityFactor(state: Pick<GameState, 'plants'>, field: FieldState | undefined): number {
+  if (!field || field.use !== 'crop') return 1
+  return fieldVarietyCount(state, field) >= 2 ? FIELD_DIVERSITY_PRESSURE_FACTOR : 1
+}
+
+/** 本格实际病虫害压力（爆发扩散 × 疏密系数 × 间行多样性系数；试验田不叠加） */
+export function fieldPressureAt(
+  state: Pick<GameState, 'outbreak' | 'gameTimeDays' | 'plants'>,
+  field: FieldState,
+  kind: 'pest' | 'disease',
+): number {
+  const raw = outbreakPressureAt(state, field.x, field.y, kind)
+  if (raw <= 0 || field.use !== 'crop') return raw
+  return raw * fieldDensityFactor(field) * fieldDiversityFactor(state, field)
+}
 
 // ---------- 环境与表型 ----------
 
@@ -92,8 +189,9 @@ export function computePlantPhenotype(state: GameState, plant: PlantState): Phen
   const env: Environment = {
     temp: field?.temp ?? 1.4,
     moist: field?.moist ?? 0.5,
-    pestPressure: outbreakPressureAt(state, plant.x, plant.y, 'pest'),
-    diseasePressure: outbreakPressureAt(state, plant.x, plant.y, 'disease'),
+    // 普通农田按本格疏密/间行修正（株间 + 邻格扩散）；试验田直接用扩散压力
+    pestPressure: field ? fieldPressureAt(state, field, 'pest') : outbreakPressureAt(state, plant.x, plant.y, 'pest'),
+    diseasePressure: field ? fieldPressureAt(state, field, 'disease') : outbreakPressureAt(state, plant.x, plant.y, 'disease'),
   }
   const lot = state.lots?.[plant.lotId]
   const isF1 = lot?.origin === 'cross' && lot.generation === 1
@@ -142,13 +240,22 @@ export interface PlantResult {
   plantId?: string
 }
 
-/** 从品系批次取 1 粒种子种到指定浮岛格（每格 1 株） */
-export function plantFromLot(state: GameState, x: number, y: number, lotId: string): PlantResult {
+/**
+ * 从品系批次取 1 粒种子种到指定浮岛格的一个株位（一粒种子长 1 株）。
+ * slot 缺省时自动找第一个空株位；每格 3×3 共 9 个株位，可只种几株（疏）或种满（密）。
+ */
+export function plantFromLot(state: GameState, x: number, y: number, lotId: string, slot?: number): PlantResult {
   const field = state.fields[cellKey(x, y)]
   if (!field) return { ok: false, reason: '这块浮岛还没解锁' }
-  if (field.use !== 'empty' || field.plantId) {
-    return { ok: false, reason: field.use === 'station' ? '这格已经建了试验站' : '这格已经种了作物' }
+  if (field.use === 'station') return { ok: false, reason: '这格已经建了试验站' }
+  if (field.use === 'trial') return { ok: false, reason: '这格已经建了试验田' }
+  if (field.use !== 'empty' && field.use !== 'crop') return { ok: false, reason: '这格已经被占用了' }
+  const slots = fieldSlotIds(field)
+  const s = slot === undefined ? slots.indexOf(null) : slot
+  if (s < 0 || s >= FIELD_SLOTS) {
+    return { ok: false, reason: `这格 ${FIELD_SLOTS} 个株位已满（可铲除单株或换一块岛）` }
   }
+  if (slots[s]) return { ok: false, reason: '这个株位已经种了作物' }
   const lot: SeedLot | undefined = state.lots[lotId]
   if (!lot) return { ok: false, reason: '找不到这份种子' }
   if (lot.count <= 0) return { ok: false, reason: '这份种子已经用完了' }
@@ -176,20 +283,46 @@ export function plantFromLot(state: GameState, x: number, y: number, lotId: stri
     stage: 'seedling',
     seedAccum: 0,
     earned: 0,
+    slotInField: s,
   } as PlantState
-  plant.phenotype = computePlantPhenotype(state, plant)
-  field.use = 'crop'
-  field.plantId = id
   state.plants[id] = plant
+  slots[s] = id
+  writeFieldSlots(field, slots)
+  field.use = 'crop'
+  // 本格株数/品系变化会改变疏密与间行系数：同格及邻格（传播源）表型一并刷新
+  refreshPhenotypes(state)
   return { ok: true, plantId: id }
 }
 
-export function removePlantFromField(state: GameState, x: number, y: number): boolean {
+/**
+ * 移除作物：传 plantId 只铲那一株；不传则铲除本格全部植株。
+ * 本格清空后恢复为空地。
+ */
+export function removePlantFromField(state: GameState, x: number, y: number, plantId?: string): boolean {
   const field = state.fields[cellKey(x, y)]
-  if (!field || field.use !== 'crop' || !field.plantId) return false
-  delete state.plants[field.plantId]
-  delete field.plantId
-  field.use = 'empty'
+  if (!field || field.use !== 'crop') return false
+  const slots = fieldSlotIds(field)
+  let removed = false
+  if (plantId) {
+    const i = slots.indexOf(plantId)
+    if (i < 0) return false
+    slots[i] = null
+    delete state.plants[plantId]
+    removed = true
+  } else {
+    for (let i = 0; i < slots.length; i++) {
+      const id = slots[i]
+      if (id) {
+        delete state.plants[id]
+        slots[i] = null
+        removed = true
+      }
+    }
+  }
+  if (!removed) return false
+  writeFieldSlots(field, slots)
+  if (!slots.some(Boolean)) field.use = 'empty'
+  refreshPhenotypes(state)
   return true
 }
 
@@ -204,7 +337,7 @@ export interface BuildResult {
 export function buildStation(state: GameState, x: number, y: number): BuildResult {
   const field = state.fields[cellKey(x, y)]
   if (!field) return { ok: false, reason: '这块浮岛还没解锁' }
-  if (field.use !== 'empty' || field.plantId) {
+  if (field.use !== 'empty' || fieldHasPlants(field)) {
     return { ok: false, reason: field.use === 'crop' ? '这格已经种了作物' : '这格已经有建筑了' }
   }
   if (Math.floor(state.money) < STATION_BUILD_COST) {
@@ -309,7 +442,7 @@ function crossDay(state: GameState, day: number, summary: TickSummary): void {
   const rng = rngFor(state.worldSeed, 'outbreak', day)
   // 爆发起点：随机落在某块已种作物的田格上（有虫/病源才会向外扩散）
   const cropCells = Object.values(state.fields)
-    .filter((f) => f.unlocked && f.use === 'crop' && !!f.plantId)
+    .filter((f) => f.unlocked && f.use === 'crop' && fieldHasPlants(f))
     .sort((a, b) => a.y - b.y || a.x - b.x)
   const pickOrigin = (kind: 'pest' | 'disease'): { ox?: number; oy?: number } => {
     if (!cropCells.length) return {}

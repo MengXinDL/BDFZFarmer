@@ -16,7 +16,7 @@ import CropMesh from './CropMesh.vue'
 import StationMesh from './StationMesh.vue'
 import TrialMesh from './TrialMesh.vue'
 import { trialPlantOffset } from '@/game/core/breed'
-import { FIELD_HILL_LAYOUT } from '@/game/core/plants'
+import { FIELD_SLOT_LAYOUT, fieldHasPlants, fieldSlotIds } from '@/game/core/plants'
 
 const game = useGameStore()
 const ui = useUiStore()
@@ -40,6 +40,9 @@ const npcHasHint = computed(
 
 function colorOf(landType: number): number {
   return (LAND_INFOS as Record<number, ILandInfo>)[landType]?.color ?? 0xffffff
+}
+function slotAt(slot: number) {
+  return FIELD_SLOT_LAYOUT[slot] ?? { ox: 0, oz: 0, scale: 0.5 }
 }
 
 const ownedSelected = computed(() => {
@@ -71,18 +74,19 @@ const ownedSelected = computed(() => {
 
       <!-- M2：作物与试验站 -->
       <template v-for="f in game.ownedFields" :key="`obj-${f.x},${f.y}`">
-        <!-- 普通农田：一格 = 一片群体（3×3 穴，每穴代表 10 株 → 约 90 株/格） -->
-        <template v-if="f.plantId && game.plants[f.plantId]">
-          <CropMesh
-            v-for="(h, hi) in FIELD_HILL_LAYOUT"
-            :key="`hill-${f.x},${f.y}-${hi}`"
-            :plant="game.plants[f.plantId]!"
-            :x="f.x"
-            :y="f.y"
-            :ox="h.ox"
-            :oz="h.oz"
-            :scale="h.scale"
-          />
+        <!-- 普通农田：3×3 共 9 个株位，一粒种子长 1 株（空位不渲染；稀疏/间行一目了然） -->
+        <template v-if="f.use === 'crop' && fieldHasPlants(f)">
+          <template v-for="(pid, slot) in fieldSlotIds(f)" :key="`crop-${f.x},${f.y}-${slot}`">
+            <CropMesh
+              v-if="pid && game.plants[pid]"
+              :plant="game.plants[pid]!"
+              :x="f.x"
+              :y="f.y"
+              :ox="slotAt(slot).ox"
+              :oz="slotAt(slot).oz"
+              :scale="slotAt(slot).scale"
+            />
+          </template>
         </template>
         <StationMesh v-else-if="f.use === 'station'" :x="f.x" :y="f.y" :level="f.stationLevel ?? 1" />
         <TrialMesh v-else-if="f.use === 'trial' && f.trial" :x="f.x" :y="f.y" :plots="f.trial.plots" />

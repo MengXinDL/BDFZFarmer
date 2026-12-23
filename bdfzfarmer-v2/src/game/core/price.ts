@@ -13,18 +13,20 @@ export interface CenterLike {
   tier: number
 }
 
-export const UNLOCK_BASE = 8
-export const UNLOCK_LINEAR = 12
-export const UNLOCK_QUAD = 4
+// v0.19 全尺度 ÷9（原 8 / 12 / 4）
+export const UNLOCK_BASE = 1
+export const UNLOCK_LINEAR = 1.3
+export const UNLOCK_QUAD = 0.44
 
 /** 土地质量 → 价格浮动范围 0.75 ~ 1.60 */
 export const LAND_PRICE_MIN = 0.65
 export const LAND_PRICE_SPAN = 0.95
 
 /** 新中心建设：固定费 + 每格距离费（多项式：线性项 + 小二次项） */
-export const CENTER_BASE_FEE = 1200
-export const CENTER_DISTANCE_FEE = 60
-export const CENTER_DISTANCE_QUAD = 1
+// v0.19 全尺度 ÷9（原 1200 / 60 / 1）
+export const CENTER_BASE_FEE = 133
+export const CENTER_DISTANCE_FEE = 6.7
+export const CENTER_DISTANCE_QUAD = 0.11
 /** 第 n 个中心的递增系数：1 + 0.5 × (n - 1) */
 export const CENTER_TIER_STEP = 0.5
 /** 新中心与最近已有中心的最小距离（格） */
@@ -67,7 +69,7 @@ export function unlockCost(
   moist: number,
 ): number {
   const d = Math.hypot(x - nearestCenter.x, y - nearestCenter.y)
-  return roundTo(unlockBaseCost(d, nearestCenter.tier) * landPriceFactor(temp, moist), 5)
+  return Math.max(1, roundTo(unlockBaseCost(d, nearestCenter.tier) * landPriceFactor(temp, moist), 1))
 }
 
 /** 是否允许在此处开辟新中心（离最近中心至少 CENTER_MIN_DISTANCE 格） */
@@ -80,5 +82,5 @@ export function centerEstablishCost(distanceToNearest: number, existingCenterCou
   const d = Math.max(0, distanceToNearest)
   const distanceFee = CENTER_DISTANCE_FEE * d + CENTER_DISTANCE_QUAD * d * d
   const tierFactor = 1 + CENTER_TIER_STEP * existingCenterCount
-  return roundTo((CENTER_BASE_FEE + distanceFee) * tierFactor, 10)
+  return Math.max(1, roundTo((CENTER_BASE_FEE + distanceFee) * tierFactor, 1))
 }

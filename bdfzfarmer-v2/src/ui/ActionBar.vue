@@ -4,8 +4,11 @@ import { useGameStore } from '@/stores/game'
 import { useUiStore } from '@/stores/ui'
 import { cellInfo, cellKey } from '@/game/core/state'
 import {
-  FIELD_POP_PER_CELL,
+  FIELD_SLOTS,
   STATION_BUILD_COST,
+  fieldPlantIds,
+  fieldPopulation,
+  plantsPerUnitOf,
   remainingGrowthDays,
   stationKnowledgePerSec,
   stationUpgradeCost,
@@ -19,6 +22,7 @@ import {
 import { getSpecies } from '@/game/config/species'
 import { LAND_INFOS } from '@/game/config/landInfo'
 import type { ILandInfo } from '@/game/core/landTypes'
+import type { PlantState } from '@/game/core/types'
 import AppIcon from './AppIcon.vue'
 import CellFolds from './CellFolds.vue'
 
@@ -48,11 +52,38 @@ const field = computed(() => {
   const s = selected.value
   return s ? game.fields[cellKey(s.x, s.y)] : undefined
 })
-const plant = computed(() => {
-  const id = field.value?.plantId
-  return id ? game.plants[id] : undefined
+const plants = computed<PlantState[]>(() => {
+  const f = field.value
+  if (!f || f.use !== 'crop') return []
+  return fieldPlantIds(f)
+    .map((id) => game.plants[id])
+    .filter((p): p is PlantState => !!p)
 })
+// 兼容单株操作：默认取本格第一株（单株卡里可前后切换同格各株）
+const plant = computed(() => plants.value[0])
 const species = computed(() => (plant.value ? getSpecies(plant.value.speciesId) : undefined))
+const speciesCount = computed(() => new Set(plants.value.map((p) => p.speciesId)).size)
+const cropTitle = computed(() => {
+  const sp = species.value
+  if (!sp) return ''
+  return speciesCount.value > 1 ? `${sp.name} 等 ${speciesCount.value} 品系` : sp.name
+})
+const fieldCount = computed(() => plants.value.length)
+const fieldEq = computed(() => (field.value ? fieldPopulation(game, field.value) : 0))
+const sumYieldPerSec = computed(() =>
+  plants.value.reduce((acc, p) => acc + (p.phenotype?.yieldPerSec ?? 0), 0),
+)
+const matureCount = computed(() => plants.value.filter((p) => p.stage === 'mature').length)
+const firstMature = computed(() => plants.value.find((p) => p.stage === 'mature'))
+const fieldUnit = computed(() => (plant.value ? plantsPerUnitOf(plant.value.speciesId) : 0))
+const allHarvested = computed(() => plants.value.length > 0 && plants.value.every((p) => p.seedHarvested))
+const fieldRemainDays = computed(() => {
+  const ds = plants.value
+    .filter((p) => p.stage !== 'mature' && p.stage !== 'dead')
+    .map((p) => remainingGrowthDays(p))
+    .filter((d) => Number.isFinite(d)) as number[]
+  return ds.length ? Math.min(...ds) : 0
+})
 const ghost = computed(() => {
   const s = selected.value
   if (!s || field.value) return null
@@ -93,34 +124,35 @@ const trialBlock = computed(() => {
 })
 
 // ---------- 作物 ----------
-const stageLabel = computed(() => {
-  const p = plant.value
-  if (!p) return ''
-  if (p.stage === 'mature') return '成熟'
-  if (p.stage === 'seedling') return '苗期'
-  return '生长期'
-})
-
 const ffInfo = computed(() => {
-  const p = plant.value
-  if (!p) return { visible: false, label: '', disabled: true, reason: '' }
-  if (p.stage === 'mature') return { visible: false, label: '', disabled: true, reason: '' }
-  const days = remainingGrowthDays(p)
-  if (!Number.isFinite(days)) {
-    return { visible: true, label: '快进', disabled: true, reason: '环境不适，植株停止生长' }
+  const list = plants.value.filter((p) => p.stage !== 'mature' && p.stage !== 'dead')
+  if (!list.length) return { visible: false, label: '', disabled: true, reason: '' }
+  const growable = list
+    .map((p) => ({ p, days: remainingGrowthDays(p) }))
+    .filter((x) => Number.isFinite(x.days)) as Array<{ p: PlantState; days: number }>
+  if (!growable.length) {
+    return { visible: true, label: '快进', disabled: true, reason: '环境不适，未熟株停止生长，快进也没用' }
   }
-  const cost = fastForwardCost(days)
-  const usesTicket = game.fastForwardTickets > 0
-  const label = usesTicket ? `快进（券×${game.fastForwardTickets}）` : `快进 ¥${cost}`
+  const tickets = game.fastForwardTickets
+  const useTickets = Math.min(tickets, growable.length)
+  const cost = growable
+    .slice(useTickets)
+    .reduce((acc, x) => acc + fastForwardCost(x.days), 0)
+  const label =
+    useTickets >= growable.length
+      ? `快进（券×${growable.length}）`
+      : useTickets > 0
+        ? `快进 ¥${cost}（券×${useTickets}）`
+        : `快进 ¥${cost}`
   if (guided.value) {
     return { visible: true, label, disabled: true, reason: '引导期会免费自动快进，先按引导走' }
   }
-  if (!usesTicket && Math.floor(game.money) < cost) {
+  if (useTickets < growable.length && Math.floor(game.money) < cost) {
     return {
       visible: true,
       label,
       disabled: true,
-      reason: `经费不够，快进需要 ¥${cost}（或 1 张快进券）`,
+      reason: `经费不够，快进需要 ¥${cost}（或 ${growable.length} 张快进券）`,
     }
   }
   return { visible: true, label, disabled: false, reason: '' }
@@ -197,8 +229,13 @@ function openCard() {
   if (plant.value) ui.openPlantCard(plant.value.id)
 }
 
+function openSowMore() {
+  const s = selected.value
+  if (s) ui.openSeedPicker(s.x, s.y)
+}
+
 function openBreed() {
-  if (plant.value) ui.openBreed(plant.value.id)
+  if (firstMature.value) ui.openBreed(firstMature.value.id)
 }
 
 function buildTrial() {
@@ -226,17 +263,18 @@ function openTrialScene() {
 }
 
 function fastForward() {
-  if (!plant.value || ffInfo.value.disabled) return
-  const res = game.fastForwardPlant(plant.value.id)
+  const s = selected.value
+  if (!s || !plants.value.length || ffInfo.value.disabled) return
+  const res = game.fastForwardField(s.x, s.y)
   if (!res.ok) ui.toast(res.reason ?? '无法快进', 'warn')
 }
 
 function askRemove() {
   const s = selected.value
-  if (!s || !plant.value) return
+  if (!s || !plants.value.length) return
   ui.ask({
-    title: '铲除这株作物？',
-    text: '铲除后不返还种子。',
+    title: `铲除本格 ${fieldCount.value} 株作物？`,
+    text: '整格铲除后不返还种子；如只想处理单株，可进「单株」查看。',
     confirmText: '铲除',
     danger: true,
     onConfirm: () => game.removePlant(s.x, s.y),
@@ -268,7 +306,7 @@ function colorHex(landType: number): string {
     <!-- 已解锁的浮岛格 -->
     <div v-else-if="field" class="action farm-panel">
       <!-- 空地 -->
-      <template v-if="field.use === 'empty' && !plant">
+      <template v-if="field.use === 'empty' && !plants.length">
         <div class="action-badge"><AppIcon name="sprout" :size="26" /></div>
         <div class="info">
           <div class="line1">
@@ -322,33 +360,38 @@ function colorHex(landType: number): string {
         </div>
       </template>
 
-      <!-- 作物 -->
-      <template v-else-if="plant && species">
+      <!-- 作物（一格多个株位，一粒一株，可疏可密 / 间行） -->
+      <template v-else-if="plants.length && species">
         <div class="action-badge action-badge--green"><AppIcon name="sprout" :size="26" /></div>
         <div class="info">
           <div class="line1">
-            <span class="tag tag-crop">{{ species.name }}</span>
+            <span class="tag tag-crop">{{ cropTitle }}</span>
             <b class="coord">({{ field.x }}, {{ field.y }})</b>
-            <span class="purity" :class="plant.purity >= 100 ? 'is-pure' : plant.purity >= 80 ? 'is-near' : 'is-mix'">
+            <span
+              v-if="speciesCount === 1"
+              class="purity"
+              :class="plant.purity >= 100 ? 'is-pure' : plant.purity >= 80 ? 'is-near' : 'is-mix'"
+            >
               纯度 {{ plant.purity }}%
             </span>
+            <span v-else class="purity is-mix">间行混种 {{ speciesCount }} 品系</span>
           </div>
           <div class="line2">
-            <span>{{ stageLabel }} {{ Math.floor(plant.growth * 100) }}%</span>
+            <span>株位 {{ fieldCount }}/{{ FIELD_SLOTS }}（约 {{ fieldEq }} 株当量）</span>
             <span class="dot-sep">·</span>
-            <span>株高 {{ plant.phenotype.height.toFixed(0) }} cm</span>
+            <span>熟 {{ matureCount }}/{{ fieldCount }}</span>
             <span class="dot-sep">·</span>
-            <span>产 ¥{{ plant.phenotype.yieldPerSec.toFixed(2) }}/秒</span>
-            <span class="dot-sep">·</span>
-            <span>群体约 {{ FIELD_POP_PER_CELL }} 株/格</span>
+            <span>合计产 ¥{{ sumYieldPerSec.toFixed(3) }}/秒</span>
           </div>
-          <div v-if="plant.stage === 'mature'" class="line3">
-            <template v-if="plant.seedHarvested">已成熟 · 已留过种（每株一次）</template>
-            <template v-else>已成熟 · 种子累积 {{ plant.seedAccum.toFixed(1) }} 粒 · 可留种/杂交</template>
+          <div v-if="matureCount === fieldCount" class="line3">
+            <template v-if="allHarvested">全部成熟 · 已留过种（每株一次）</template>
+            <template v-else>
+              全部成熟 · 单株当量 {{ fieldUnit }} 株 · 可查看单株 / 育种留种
+            </template>
           </div>
           <div v-else-if="ffInfo.reason" class="blocked">{{ ffInfo.reason }}</div>
           <div v-else class="line3">
-            剩余约 {{ remainingGrowthDays(plant).toFixed(1) }} 游戏日成熟
+            未熟株最快约 {{ fieldRemainDays.toFixed(1) }} 游戏日成熟 · 单株当量 {{ fieldUnit }} 株
           </div>
         </div>
         <div class="btns">
@@ -356,13 +399,22 @@ function colorHex(landType: number): string {
             <span>单株</span>
           </button>
           <button
-            v-if="plant.stage === 'mature'"
+            v-if="matureCount > 0"
             class="farm-btn"
             type="button"
             title="自交 / 杂交 / 回交"
             @click="openBreed"
           >
             <span>育种</span>
+          </button>
+          <button
+            v-if="fieldCount < FIELD_SLOTS"
+            class="farm-btn"
+            type="button"
+            :title="`再播 1 粒长 1 株，本格还有 ${FIELD_SLOTS - fieldCount} 个空株位`"
+            @click="openSowMore"
+          >
+            <span>补种</span>
           </button>
           <button
             v-if="ffInfo.visible"
@@ -424,7 +476,7 @@ function colorHex(landType: number): string {
             <b class="coord">({{ field.x }}, {{ field.y }})</b>
           </div>
           <div class="line2">
-            <span>产出 知识 +{{ stationRate < 0.1 ? stationRate.toFixed(2) : stationRate.toFixed(1) }}/秒</span>
+            <span>产出 知识 +{{ stationRate < 0.1 ? stationRate.toFixed(3) : stationRate.toFixed(2) }}/秒</span>
           </div>
           <div v-if="upgradeInfo.reason" class="blocked">{{ upgradeInfo.reason }}</div>
           <div v-else class="line3">升级后知识产出翻倍（×2.8）</div>
@@ -786,9 +838,12 @@ function colorHex(landType: number): string {
   .btns {
     width: 100%;
     gap: 7px;
+    flex-wrap: wrap;
   }
   .btns .farm-btn {
-    flex: 1 1 0;
+    flex: 1 1 auto;
+    min-width: 0;
+    white-space: nowrap;
     min-height: 46px;
     padding: 0 8px;
     font-size: 13.5px;

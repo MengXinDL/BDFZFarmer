@@ -24,6 +24,11 @@ export interface SpeciesDef {
   rarity: Rarity
   /** 染色体组：['A'](2x) / ['A','B'](4x) / ['A','B','D'](6x) */
   genomes: string[]
+  /**
+   * 每个显示/播种的「一株」代表多少真实株（株数当量）。
+   * 大田密植作物 10（3×3 株位满格 ≈ 90 株）；果树等单株管理作物可设 1；缺省按 1。
+   */
+  plantsPerUnit?: number
   base: {
     /** 最适环境下每株每秒产出的货币 */
     yield: number
@@ -233,6 +238,8 @@ export interface PlantState {
   phenotype: Phenotype
   /** 成熟后累积的种子数（M3 收种用） */
   seedAccum: number
+  /** 普通农田格内株位序号 0..8（3×3，空位 null）；试验田/旧数据可缺省 */
+  slotInField?: number
   /** 已累计产出的经费 */
   earned: number
   /** 回交背景回收率 0~1（来自批次的轮回亲本背景占比） */

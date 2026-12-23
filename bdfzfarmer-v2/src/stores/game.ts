@@ -23,6 +23,7 @@ import {
   buildStation as buildStationCore,
   computePlantPhenotype,
   fastForwardPlant as fastForwardPlantCore,
+  fieldPlantIds,
   knowledgePerSec as calcKnowledgePerSec,
   moneyPerSec as calcMoneyPerSec,
   plantFromLot,
@@ -262,6 +263,28 @@ export const useGameStore = defineStore('game', {
       return res
     },
 
+    /** 一次播多株（点「种满」快捷；逐粒扣种，每粒长成独立一株，填满本格空株位） */
+    sowMany(x: number, y: number, lotId: string, n: number): PlantResult {
+      if (this.tutorial.mode === 'guided') {
+        return { ok: false, reason: '引导期先亲手种 1 株（按引导走）' }
+      }
+      let planted = 0
+      for (let i = 0; i < n; i++) {
+        const res = plantFromLot(this.$state as GameState, x, y, lotId)
+        if (!res.ok) {
+          if (planted === 0) return res
+          break
+        }
+        planted += 1
+      }
+      if (planted > 0) {
+        const ui = useUiStore()
+        ui.toast(`种下 ${planted} 株（每粒 1 株，本格 ${fieldPlantIds(this.fields[cellKey(x, y)]).length} 株位已用）`, 'success')
+        this.persist()
+      }
+      return { ok: planted > 0, reason: planted > 0 ? undefined : '没有可播的种子或空位' }
+    },
+
     buildStation(x: number, y: number): BuildResult {
       if (this.tutorial.mode === 'guided') {
         return { ok: false, reason: `先完成当前引导步骤：${this.guideDef.title}` }
@@ -293,15 +316,48 @@ export const useGameStore = defineStore('game', {
         return false
       }
       const field = this.fields[cellKey(x, y)]
-      const plantId = field?.plantId
+      const ids = fieldPlantIds(field)
       const ok = removePlantFromField(this.$state as GameState, x, y)
       if (ok) {
         const ui = useUiStore()
-        if (plantId && ui.plantCardId === plantId) ui.closePlantCard()
-        ui.toast('已铲除这株作物', 'info')
+        if (ui.plantCardId && ids.includes(ui.plantCardId)) ui.closePlantCard()
+        ui.toast(`已铲除本格 ${ids.length} 株作物`, 'info')
         this.persist()
       }
       return ok
+    },
+
+    /** 快进本格全部未成熟植株（逐株收费/用券；环境不适的跳过） */
+    fastForwardField(x: number, y: number): { ok: boolean; reason?: string; matured?: number; paid?: number; tickets?: number } {
+      if (this.tutorial.mode === 'guided') {
+        return { ok: false, reason: '引导期会免费自动快进，先按引导走' }
+      }
+      const field = this.fields[cellKey(x, y)]
+      const ids = fieldPlantIds(field)
+      if (!ids.length) return { ok: false, reason: '本格没有作物' }
+      let matured = 0
+      let paid = 0
+      let tickets = 0
+      let failReason = ''
+      for (const id of ids) {
+        const p = this.plants[id]
+        if (!p || p.stage === 'mature' || p.stage === 'dead') continue
+        const res = fastForwardPlantCore(this.$state as GameState, id)
+        if (res.ok) {
+          matured += 1
+          if (res.usedTicket) tickets += 1
+          else paid += res.cost ?? 0
+        } else if (!failReason) {
+          failReason = res.reason ?? '快进失败'
+        }
+      }
+      if (matured === 0) return { ok: false, reason: failReason || '没有可快进的植株' }
+      const parts: string[] = []
+      if (tickets > 0) parts.push(`用券 ${tickets} 张`)
+      if (paid > 0) parts.push(`花 ¥${paid}`)
+      useUiStore().toast(`快进 ${matured} 株成熟${parts.length ? `（${parts.join(' · ')}）` : ''}`, 'success')
+      this.persist()
+      return { ok: true, matured, paid, tickets }
     },
 
     fastForwardPlant(plantId: string): FastForwardResult {

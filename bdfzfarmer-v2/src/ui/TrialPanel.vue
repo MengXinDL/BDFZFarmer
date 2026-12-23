@@ -233,7 +233,7 @@ function sow(plotIndex: number) {
           <b>{{ plantTag(picked) }} · {{ getSpecies(picked.speciesId).name }}</b>
           <span>
             纯度 {{ picked.purity }}% · {{ stageShort(picked) }} {{ Math.floor(picked.growth * 100) }}% ·
-            株高 {{ picked.phenotype.height.toFixed(1) }}cm · 测产 ¥{{ picked.phenotype.yieldPerSec.toFixed(2) }}/秒 ·
+            株高 {{ picked.phenotype.height.toFixed(1) }}cm · 测产 ¥{{ picked.phenotype.yieldPerSec.toFixed(3) }}/秒 ·
             种子累积 {{ picked.seedAccum.toFixed(1) }}
           </span>
         </div>

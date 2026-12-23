@@ -2,6 +2,7 @@
 import { onBeforeUnmount, onMounted } from 'vue'
 import { Box3, Raycaster, Vector2, Vector3, OrthographicCamera } from 'three'
 import { useRenderLoop, useTresContext } from '@tresjs/core'
+import { fieldHasPlants } from '@/game/core/plants'
 import { useGameStore } from '@/stores/game'
 import { useUiStore } from '@/stores/ui'
 import { cellKey } from '@/game/core/state'
@@ -92,7 +93,7 @@ function eventToCell(clientX: number, clientY: number): { x: number; y: number }
   let bestCell: { x: number; y: number } | null = null
   for (const f of Object.values(game.fields)) {
     if (!f.unlocked) continue
-    const tall = f.use === 'station' || f.use === 'lab' || f.use === 'trial' || !!f.plantId
+    const tall = f.use === 'station' || f.use === 'lab' || f.use === 'trial' || fieldHasPlants(f)
     const cx = f.x * 2
     const cz = f.y * 2
     pickBox.min.set(cx - 0.95, -0.62, cz - 0.95)
