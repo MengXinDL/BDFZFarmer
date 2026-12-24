@@ -13,7 +13,6 @@ import CameraRig from './CameraRig.vue'
 import MentorNpc from './MentorNpc.vue'
 import GuideRing from './GuideRing.vue'
 import CropMesh from './CropMesh.vue'
-import StationMesh from './StationMesh.vue'
 import TrialMesh from './TrialMesh.vue'
 import LabMesh from './LabMesh.vue'
 import AggregateLayer from './AggregateLayer.vue'
@@ -78,7 +77,7 @@ const ownedSelected = computed(() => {
         :hovered="isHovered(f.x, f.y) && !ownedSelected"
       />
 
-      <!-- M2：作物与试验站 -->
+      <!-- M2：作物与建筑 -->
       <template v-for="f in game.ownedFields" :key="`obj-${f.x},${f.y}`">
         <!-- 普通农田：4×4 共 16 个单元位，一粒种子长 1 单元（满格 16 万株≈一亩；空位不渲染，越多越密） -->
         <template v-if="f.use === 'crop' && fieldHasPlants(f)">
@@ -94,7 +93,6 @@ const ownedSelected = computed(() => {
             />
           </template>
         </template>
-        <StationMesh v-else-if="f.use === 'station'" :x="f.x" :y="f.y" :level="f.stationLevel ?? 1" />
         <TrialMesh v-else-if="f.use === 'trial' && f.trial" :x="f.x" :y="f.y" :plots="f.trial.plots" />
         <LabMesh v-else-if="f.use === 'lab'" :x="f.x" :y="f.y" :level="f.lab?.level ?? 1" />
       </template>

@@ -15,6 +15,20 @@ import { getAlleleDef, getLocus, LOCUS_IDS, WILD_ALLELE } from '@/game/config/lo
  * 规则见设计文档 §6.2 / §6.8
  */
 
+/** 稳定的基因型文本 key（用于把同基因型后代合并进同一批次） */
+export function genotypeKey(g: Genotype): string {
+  const parts: string[] = []
+  for (const genome of Object.keys(g).sort()) {
+    const loci = g[genome]!
+    const ls: string[] = []
+    for (const locusId of Object.keys(loci).sort()) {
+      ls.push(`${locusId}:${loci[locusId]!.join('/')}`)
+    }
+    parts.push(`${genome}{${ls.join(',')}}`)
+  }
+  return parts.join('|')
+}
+
 /** 构造基础基因型：每个染色体组一套位点，默认野生等位，可覆盖 */
 export function makeGenotype(
   genomes: string[],

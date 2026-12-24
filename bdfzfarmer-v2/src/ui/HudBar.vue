@@ -19,9 +19,11 @@ const freq = computed({
 function toggleTask() {
   ui.taskOpen = !ui.taskOpen
   ui.settingsOpen = false
+  ui.seedLibraryOpen = false
 }
 
 function toggleBreed() {
+  if (ui.seedLibraryOpen) ui.closeSeedLibrary()
   if (ui.breedHub || ui.breedPlantId) ui.closeBreed()
   else ui.openBreedHub()
 }
@@ -29,6 +31,12 @@ function toggleBreed() {
 function toggleSettings() {
   ui.settingsOpen = !ui.settingsOpen
   ui.taskOpen = false
+  ui.seedLibraryOpen = false
+}
+
+function toggleLibrary() {
+  if (ui.seedLibraryOpen) ui.closeSeedLibrary()
+  else ui.openSeedLibrary()
 }
 
 function replayHint() {
@@ -86,20 +94,27 @@ function askReset() {
             </b>
           </span>
         </div>
-        <div class="res res-seed">
+        <button
+          class="res res-seed"
+          :class="{ 'is-on': ui.seedLibraryOpen }"
+          type="button"
+          title="打开种子库：查看批次、售卖种子"
+          aria-label="种子库"
+          @click="toggleLibrary"
+        >
           <span class="res-ico"><AppIcon name="seed" :size="26" /></span>
           <span class="res-body"><em>种子</em><b>×{{ game.totalSeeds }}</b></span>
-        </div>
+        </button>
         <button
           class="res res-clock"
           type="button"
-          :title="`游戏时间 ×${game.userSpeed} 倍速，点击切换（1 游戏日 = ${Math.round(game.gameDaySeconds / 60)} 分钟）`"
+          :title="`点击切换游戏倍速（当前 ×${game.userSpeed}）`"
           aria-label="切换游戏倍速"
           @click="game.cycleSpeed()"
         >
           <span class="res-ico"><AppIcon name="clock" :size="26" /></span>
           <span class="res-body">
-            <em>第 {{ game.gameDay }} 日<span v-if="ui.labScene" class="slow-tag"> · ⏱ 0.2×</span></em>
+            <em>第 {{ game.gameDay }} 日</em>
             <b>×{{ game.userSpeed }}</b>
           </span>
         </button>
@@ -163,7 +178,7 @@ function askReset() {
       </select>
     </label>
     <p class="set-hint">完整：提示台词全播；精简：只留开场与关键提示；关闭：不弹对话。</p>
-    <p class="set-hint">游戏时间：1 游戏日 = {{ Math.round(game.gameDaySeconds / 60) }} 分钟；点顶栏时钟切换 ×1 / ×2 / ×4 倍速。离线回来按 ×1 结算：前 4 小时全速，之后收益速率逐渐减慢（等效约 12 小时封顶），离线不产知识。</p>
+    <p class="set-hint">点顶栏时钟切换 ×1 / ×2 / ×4 倍速。</p>
 
     <button class="farm-btn farm-btn--cream set-btn" type="button" @click="replayHint">
       重听博导提示

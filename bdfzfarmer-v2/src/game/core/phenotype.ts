@@ -197,7 +197,7 @@ export function calcPhenotype(
   const fertilityProb = effectiveFertility(genotype, opts.fertilityProb)
   const pollen = pollenFertile(genotype, opts.cytoplasm ?? 'N')
   const purity = clamp(opts.purity ?? calcPurity(genotype), 0, 100)
-  const heterosisPct = opts.isF1 ? heterosisFromPurity(purity) : 0
+  const heterosisPct = heterosisFromPurity(purity)
 
   const stressFactor = viable ? envCombined * saltMod * (1 - pestDamage) * (1 - diseaseDamage) : 0
   const vigor = individual.vigor

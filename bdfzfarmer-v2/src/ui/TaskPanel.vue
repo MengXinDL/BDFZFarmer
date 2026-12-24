@@ -10,8 +10,8 @@ const game = useGameStore()
 const ui = useUiStore()
 
 const tasks: { id: TaskId; name: string; desc: string; reward: string }[] = [
-  { id: 'T1', name: '建站与第一株成熟', desc: '建 1 座试验站，并让 1 株作物长到成熟', reward: '知识 2.2万' },
-  { id: 'T2', name: '试验田与单株选择', desc: '建试验田 → 小区播种 → 散点选株并留种', reward: '经费 5.6万' },
+  { id: 'T1', name: '实验室与第一株成熟', desc: '建 1 座实验室，并让 1 株作物长到成熟', reward: '知识 2.2万' },
+  { id: 'T2', name: '试验田与留种', desc: '建试验田 → 小区播种 → 留种', reward: '经费 5.6万' },
   { id: 'T3', name: '育种台与回交', desc: '自交 / 杂交 / 回交多代选育（待解锁）', reward: '知识 5.6万' },
   { id: 'T4', name: '组培与 DH', desc: '实验室配培养基 → 花药培养 → 加倍槽得纯系', reward: '知识 8.9万' },
   { id: 'T5', name: '远缘杂交与多倍体', desc: '山羊草 × 野生一粒 → 加倍 → 野生二粒 → 小麦', reward: '经费 22.2万' },
@@ -96,7 +96,7 @@ function claim(id: TaskId) {
       </div>
     </div>
 
-    <div class="task-foot">T1、T2 现已可完成并结算；T3~T7 随后续里程碑开放。</div>
+    <div class="task-foot">T1、T2 现已可完成并结算；T3~T7 尚未开放。</div>
   </aside>
 </template>
 

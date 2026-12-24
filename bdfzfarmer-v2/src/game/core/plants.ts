@@ -1,34 +1,24 @@
 /**
  * M2 种植循环（纯数据函数，可 vitest 测试）：
- * SeedLot 进田 → 逐株生长/产出 → 成熟累积种子；
- * 试验站产 knowledge；虫害/病害事件；快进收费结算。
+ * SeedLot 进田 → 逐单元生长 → 成熟时一次性收割：按留种率卖粮换钱 + 留种（默认自动播种下一季）；
+ * 实验室产 knowledge；虫害/病害事件；快进收费结算；种子可售卖。
  */
 import { getSpecies } from '@/game/config/species'
 import { rngFor } from './rng'
 import { fastForwardCost } from './time'
-import { cloneGenotype } from './genetics'
-import { cultureStepAll, type CultureEvent } from './lab'
-import { makeIndividual } from './individual'
+import { cloneGenotype, crossGenotypes, genotypeKey, selfGenotype } from './genetics'
+import { calcPurity } from './purity'
+import { cultureStepAll, labKnowledgePerSec, type CultureEvent } from './lab'
+import { neutralIndividual } from './individual'
 import { calcPhenotype } from './phenotype'
 import { STARTER_LOT_ID } from './lots'
 import { cellKey, emptyOutbreak } from './state'
-import type { Environment, Outbreak, OutbreakState, Phenotype, PlantState, SeedLot } from './types'
+import type { Cytoplasm, Environment, Genotype, Outbreak, OutbreakState, Phenotype, PlantState, SeedLot } from './types'
 import type { FieldState, GameState } from './state'
 
 export type { Outbreak, OutbreakState }
 
 // ---------- 数值常量 ----------
-
-/** 建试验站费用（money；v0.20 全尺度 ×1000：13 → 13000） */
-export const STATION_BUILD_COST = 13000
-/** 试验站升级费用：v0.19 公式 ×1000（Lv1→2 约 30214） */
-export function stationUpgradeCost(level: number): number {
-  return Math.round((100000 * Math.exp(level)) / 9)
-}
-/** 试验站每秒知识产出：v0.19 公式 ×1000（Lv1 ≈ 8.89/s，1 游戏日约 5333 知识） */
-export function stationKnowledgePerSec(level: number): number {
-  return (80 / 9) * Math.pow(2.8, level - 1)
-}
 
 // ---------- 普通农田：4×4 共 16 个播种单元（1 单元 = 1 万株麦子，满格 16 万株 ≈ 一亩） ----------
 
@@ -232,15 +222,12 @@ export function computePlantPhenotype(state: GameState, plant: PlantState): Phen
     purity: plant.purity,
     isF1,
   })
-  // 倒伏（v0.20）：普通农田过密（>8 单元/亩）提高倒伏风险，按个体确定性抽取
+  // 普通农田按单元群体平均：过密只体现为期望折减（不抽单株随机倒伏）
   const risk = field && field.use === 'crop' && !plant.inTrial ? fieldLodgingRisk(field) : 0
   ph.lodgingRisk = risk
-  if (risk > 0 && rngFor(state.worldSeed, 'lodging', plant.id)() < risk) {
-    ph.lodged = true
-    ph.yieldPerSec *= FIELD_LODGING_YIELD_FACTOR
-    ph.seedPerSec *= FIELD_LODGING_SEED_FACTOR
-    ph.appearance.heightScale *= 0.72
-    ph.labels = [...ph.labels, '倒伏']
+  if (risk > 0) {
+    ph.yieldPerSec *= 1 - risk * (1 - FIELD_LODGING_YIELD_FACTOR)
+    ph.seedPerSec *= 1 - risk * (1 - FIELD_LODGING_SEED_FACTOR)
   }
   return ph
 }
@@ -275,6 +262,223 @@ export function stageYieldFactor(stage: PlantState['stage']): number {
   }
 }
 
+// ---------- 普通农田：留种率 / 自动播种 / 成熟一次性收割 ----------
+
+/** 普通农田默认留种率：0 = 全部卖粮（不留种） */
+export const DEFAULT_SEED_RETENTION = 0
+
+function clampRetention(v: number): number {
+  if (!Number.isFinite(v)) return DEFAULT_SEED_RETENTION
+  return Math.min(1, Math.max(0, v))
+}
+
+/** 普通农田格当前留种率 0~1（非普通农田为 0） */
+export function fieldSeedRetention(field: Pick<FieldState, 'use' | 'seedRetention'> | undefined): number {
+  if (!field || field.use !== 'crop') return DEFAULT_SEED_RETENTION
+  return clampRetention(field.seedRetention ?? DEFAULT_SEED_RETENTION)
+}
+
+/** 留种后是否自动播种（缺省 true：收割后留种自动补回本格续下一季） */
+export function fieldAutoSow(field: Pick<FieldState, 'autoSow'> | undefined): boolean {
+  return field?.autoSow !== false
+}
+
+export interface RetentionResult {
+  ok: boolean
+  reason?: string
+  retention?: number
+}
+
+/** 设置普通农田留种率（0~1）：收割时按此比例留种（默认自动播回田里），其余卖粮换钱 */
+export function setFieldSeedRetention(state: GameState, x: number, y: number, rate: number): RetentionResult {
+  const field = state.fields[cellKey(x, y)]
+  if (!field || field.use !== 'crop') return { ok: false, reason: '只有普通农田可以设置留种率' }
+  field.seedRetention = clampRetention(rate)
+  return { ok: true, retention: field.seedRetention }
+}
+
+export interface AutoSowResult {
+  ok: boolean
+  reason?: string
+  autoSow?: boolean
+}
+
+/** 设置普通农田收割留种后是否自动播回本格 */
+export function setFieldAutoSow(state: GameState, x: number, y: number, on: boolean): AutoSowResult {
+  const field = state.fields[cellKey(x, y)]
+  if (!field || field.use !== 'crop') return { ok: false, reason: '只有普通农田可以设置自动播种' }
+  field.autoSow = !!on
+  return { ok: true, autoSow: field.autoSow }
+}
+
+/** 一季收成的粮食价值（成熟时一次性售卖；普通农田不再按秒给钱） */
+export function harvestGrainValue(plant: Pick<PlantState, 'phenotype'>, gameDaySeconds: number): number {
+  const ph = plant.phenotype
+  if (!ph) return 0
+  return ph.yieldPerSec * ph.growthDays * gameDaySeconds
+}
+
+/** 一季收成能结的种子总数（用于留种；常规 1 粒种子 = 1 个播种单元） */
+export function harvestSeedYield(plant: Pick<PlantState, 'phenotype'>, gameDaySeconds: number): number {
+  const ph = plant.phenotype
+  if (!ph || !ph.fertility || ph.fertilityProb <= 0) return 0
+  const raw = ph.seedPerSec * ph.growthDays * gameDaySeconds * (ph.shatter ? 0.35 : 1)
+  return Math.max(0, Math.round(raw))
+}
+
+/** 每粒种子的售卖价（按物种基础产量与纯度折算；越纯越贵） */
+export const SEED_SELL_YIELD_FACTOR = 80
+export function seedSellPrice(lot: Pick<SeedLot, 'speciesId' | 'purity'>): number {
+  const sp = getSpecies(lot.speciesId)
+  const purityMul = 0.6 + (Math.min(100, Math.max(0, lot.purity)) / 100) * 0.8
+  return Math.max(1, Math.round(sp.base.yield * SEED_SELL_YIELD_FACTOR * purityMul))
+}
+
+export interface SellSeedsResult {
+  ok: boolean
+  reason?: string
+  seeds?: number
+  money?: number
+  price?: number
+}
+
+/** 售卖种子批次：count 缺省=全卖 */
+export function sellLotSeeds(state: GameState, lotId: string, count?: number): SellSeedsResult {
+  const lot = state.lots[lotId]
+  if (!lot) return { ok: false, reason: '找不到这份种子' }
+  if (lot.count <= 0) return { ok: false, reason: '这批种子已经用完了' }
+  const n = count === undefined ? lot.count : Math.min(lot.count, Math.max(0, Math.floor(count)))
+  if (n <= 0) return { ok: false, reason: '至少卖 1 粒' }
+  const price = seedSellPrice(lot)
+  const money = price * n
+  lot.count -= n
+  state.money += money
+  return { ok: true, seeds: n, money, price }
+}
+
+function openPollFertility(fp: number | undefined): number | undefined {
+  if (fp === undefined || fp >= 1) return undefined
+  return Math.min(1, fp + 0.15)
+}
+
+export interface OrdinaryHarvestResult {
+  plantId: string
+  speciesId: string
+  soldMoney: number
+  seedsTotal: number
+  seedsRetained: number
+  autoSown: number
+  lotIds: string[]
+  crossedWith?: string
+}
+
+/**
+ * 普通农田成熟收割：
+ * - 粮食按 (1-留种率) 一次性卖给经费；
+ * - 留种部分（留种率 > 0 至少留 1 粒）按未去雄随机串粉产生后代：
+ *   本格有其他同种活株时随机选一株作父本杂交；否则自交；
+ * - 留种默认自动播种回本格（续下一季），剩余种子入主种子库批次；
+ * - 收割后原株移除。
+ */
+export function harvestOrdinaryPlant(state: GameState, plantId: string): OrdinaryHarvestResult | null {
+  const p = state.plants[plantId]
+  if (!p || p.inTrial || p.inLabBed) return null
+  if (p.stage !== 'mature' || p.growth < 1) return null
+  const field = state.fields[cellKey(p.x, p.y)]
+  if (!field || field.use !== 'crop') return null
+  const r = fieldSeedRetention(field)
+  const soldMoney = harvestGrainValue(p, state.gameDaySeconds) * (1 - r)
+  state.money += soldMoney
+  p.earned += soldMoney
+
+  const seedsTotal = harvestSeedYield(p, state.gameDaySeconds)
+  const seedsRetained =
+    r > 0 && seedsTotal > 0 ? Math.min(seedsTotal, Math.max(1, Math.round(seedsTotal * r))) : 0
+
+  // 同格其他同种活株：未去雄 → 随机串粉
+  const donors: Array<{ id: string; genotype: Genotype }> = []
+  for (const id of fieldPlantIds(field)) {
+    if (id === plantId) continue
+    const q = state.plants[id]
+    if (q && q.speciesId === p.speciesId && q.stage !== 'dead') {
+      donors.push({ id: q.id, genotype: q.genotype })
+    }
+  }
+
+  const x = p.x
+  const y = p.y
+  const speciesId = p.speciesId
+  const generation = p.generation
+  const cytoplasm: Cytoplasm = p.cytoplasm
+  const transgenes = p.transgenes.map((t) => ({ ...t }))
+  const parentFertility = p.fertilityProb
+  const parentGenotype = cloneGenotype(p.genotype)
+
+  removePlantFromField(state, x, y, plantId)
+
+  const lotIds: string[] = []
+  let crossedWith: string | undefined
+  if (seedsRetained > 0) {
+    const rng = rngFor(state.worldSeed, 'open-poll', plantId, state.seq.lot)
+    const groups = new Map<string, { genotype: Genotype; count: number; donorId?: string }>()
+    for (let i = 0; i < seedsRetained; i++) {
+      let donor: { id: string; genotype: Genotype } | undefined
+      if (donors.length) donor = donors[Math.floor(rng() * donors.length) % donors.length]
+      const g = donor
+        ? crossGenotypes(parentGenotype, donor.genotype, rng)
+        : selfGenotype(parentGenotype, rng)
+      const k = genotypeKey(g)
+      const hit = groups.get(k)
+      if (hit) hit.count += 1
+      else groups.set(k, { genotype: g, count: 1, donorId: donor?.id })
+    }
+    for (const grp of groups.values()) {
+      state.seq.lot += 1
+      const id = `lot-${state.seq.lot}`
+      const lot: SeedLot = {
+        id,
+        speciesId,
+        genotype: grp.genotype,
+        cytoplasm,
+        transgenes: transgenes.map((t) => ({ ...t })),
+        generation: generation + 1,
+        parents: [plantId, grp.donorId ?? plantId],
+        fertilityProb: openPollFertility(parentFertility),
+        purity: calcPurity(grp.genotype),
+        origin: grp.donorId ? 'cross' : 'self',
+        count: grp.count,
+        mode: 'store',
+      }
+      state.lots[id] = lot
+      lotIds.push(id)
+      if (grp.donorId && !crossedWith) crossedWith = grp.donorId
+    }
+  }
+
+  let autoSown = 0
+  if (seedsRetained > 0 && fieldAutoSow(field)) {
+    for (const lotId of lotIds) {
+      const res = plantFromLot(state, x, y, lotId)
+      if (res.ok) {
+        autoSown += 1
+        break
+      }
+    }
+  }
+
+  state.harvestCount = (state.harvestCount ?? 0) + 1
+  return {
+    plantId,
+    speciesId,
+    soldMoney,
+    seedsTotal,
+    seedsRetained,
+    autoSown,
+    lotIds,
+    crossedWith,
+  }
+}
+
 export interface PlantResult {
   ok: boolean
   reason?: string
@@ -289,7 +493,6 @@ export interface PlantResult {
 export function plantFromLot(state: GameState, x: number, y: number, lotId: string, slot?: number): PlantResult {
   const field = state.fields[cellKey(x, y)]
   if (!field) return { ok: false, reason: '这块浮岛还没解锁' }
-  if (field.use === 'station') return { ok: false, reason: '这格已经建了试验站' }
   if (field.use === 'trial') return { ok: false, reason: '这格已经建了试验田' }
   if (field.use === 'lab') return { ok: false, reason: '这格已经建了实验室' }
   if (field.use !== 'empty' && field.use !== 'crop') return { ok: false, reason: '这格已经被占用了' }
@@ -316,7 +519,8 @@ export function plantFromLot(state: GameState, x: number, y: number, lotId: stri
     cytoplasm: lot.cytoplasm,
     transgenes: lot.transgenes.map((t) => ({ ...t })),
     fertilityProb: lot.fertilityProb ?? 1,
-    individual: makeIndividual(state.worldSeed, id),
+    // 普通农田一单元=大量株，取群体平均：不生成个体差异（只体现品系特性）
+    individual: neutralIndividual(),
     generation: lot.generation,
     backgroundRecovery: lot.backgroundRecovery,
     x,
@@ -369,42 +573,6 @@ export function removePlantFromField(state: GameState, x: number, y: number, pla
   return true
 }
 
-// ---------- 试验站 ----------
-
-export interface BuildResult {
-  ok: boolean
-  reason?: string
-  cost?: number
-}
-
-export function buildStation(state: GameState, x: number, y: number): BuildResult {
-  const field = state.fields[cellKey(x, y)]
-  if (!field) return { ok: false, reason: '这块浮岛还没解锁' }
-  if (field.use !== 'empty' || fieldHasPlants(field)) {
-    return { ok: false, reason: field.use === 'crop' ? '这格已经种了作物' : '这格已经有建筑了' }
-  }
-  if (Math.floor(state.money) < STATION_BUILD_COST) {
-    return { ok: false, reason: `经费不够，还差 ¥${STATION_BUILD_COST - Math.floor(state.money)}` }
-  }
-  state.money -= STATION_BUILD_COST
-  field.use = 'station'
-  field.stationLevel = 1
-  return { ok: true, cost: STATION_BUILD_COST }
-}
-
-export function upgradeStation(state: GameState, x: number, y: number): BuildResult {
-  const field = state.fields[cellKey(x, y)]
-  if (!field || field.use !== 'station') return { ok: false, reason: '这里没有试验站' }
-  const level = field.stationLevel ?? 1
-  const cost = stationUpgradeCost(level)
-  if (Math.floor(state.money) < cost) {
-    return { ok: false, reason: `经费不够，还差 ¥${cost - Math.floor(state.money)}` }
-  }
-  state.money -= cost
-  field.stationLevel = level + 1
-  return { ok: true, cost }
-}
-
 // ---------- 快进（收费） ----------
 
 export interface FastForwardResult {
@@ -428,7 +596,7 @@ export function remainingGrowthDays(plant: PlantState): number {
 /**
  * 快速推进一株到成熟：
  * 收费 = max(5, ceil(跳过游戏天数 × 25)) money，有快进券优先用券；
- * 期间产出按平均阶段系数 0.6 结算，不推进全局时间。
+ * 普通农田成熟即自动收割（卖粮/留种），gain 为本次卖粮所得。
  */
 export function fastForwardPlant(state: GameState, plantId: string): FastForwardResult {
   const plant = state.plants[plantId]
@@ -446,13 +614,13 @@ export function fastForwardPlant(state: GameState, plantId: string): FastForward
   } else {
     return { ok: false, reason: `经费不够，快进需要 ¥${cost}（或 1 张快进券）`, cost }
   }
-  const ph = plant.phenotype!
-  const remainSec = days * state.gameDaySeconds
-  const gain = ph.yieldPerSec * 0.6 * remainSec
-  state.money += gain
-  plant.earned += gain
   plant.growth = 1
   plant.stage = 'mature'
+  let gain = 0
+  if (!plant.inTrial && !plant.inLabBed) {
+    const res = harvestOrdinaryPlant(state, plantId)
+    gain = res?.soldMoney ?? 0
+  }
   return { ok: true, cost, usedTicket, gain }
 }
 
@@ -462,6 +630,9 @@ export interface TickSummary {
   moneyGained: number
   knowledgeGained: number
   matured: string[]
+  /** 普通农田成熟自动收割的株数 / 留种粒数 */
+  harvested: number
+  seedsRetained: number
   events: Array<{ kind: 'pest' | 'disease'; pressure: number; untilDay: number }>
   ended: Array<'pest' | 'disease'>
   /** M4：实验室培养架事件（成苗 / 污染 / 褐化死亡） */
@@ -469,7 +640,16 @@ export interface TickSummary {
 }
 
 function emptySummary(): TickSummary {
-  return { moneyGained: 0, knowledgeGained: 0, matured: [], events: [], ended: [], cultures: [] }
+  return {
+    moneyGained: 0,
+    knowledgeGained: 0,
+    matured: [],
+    harvested: 0,
+    seedsRetained: 0,
+    events: [],
+    ended: [],
+    cultures: [],
+  }
 }
 
 /** 跨过某个整数游戏日时检查事件过期并确定性 roll 新事件 */
@@ -523,6 +703,7 @@ function applyGrowth(
   opts: AdvanceOptions = {},
 ): void {
   const dtDays = dtSec / state.gameDaySeconds
+  const toHarvest: string[] = []
   for (const plant of Object.values(state.plants)) {
     if (plant.stage === 'dead') continue
     const ph = plant.phenotype ?? (plant.phenotype = computePlantPhenotype(state, plant))
@@ -537,24 +718,27 @@ function applyGrowth(
         if (st === 'mature') summary.matured.push(plant.id)
       }
     }
-    const sf = stageYieldFactor(plant.stage)
-    if (sf > 0 && !plant.inTrial) {
-      const gain = ph.yieldPerSec * sf * dtSec
-      if (gain > 0) {
-        state.money += gain
-        plant.earned += gain
-        summary.moneyGained += gain
-      }
-    }
-    if (plant.stage === 'mature') {
+    if (!plant.inTrial && !plant.inLabBed && plant.stage === 'mature' && plant.growth >= 1) {
+      // 普通农田成熟即自动收割（卖粮 + 留种），不再按秒给钱
+      toHarvest.push(plant.id)
+    } else if (plant.stage === 'mature' && (plant.inTrial || plant.inLabBed)) {
+      // 试验田品系小区 / 实验室小田地单株累积可留种的种子
       const seedGain = ph.seedPerSec * dtSec * (ph.shatter ? 0.35 : 1)
       if (seedGain > 0) plant.seedAccum += seedGain
     }
   }
+  for (const id of toHarvest) {
+    const res = harvestOrdinaryPlant(state, id)
+    if (res) {
+      summary.harvested += 1
+      summary.seedsRetained += res.seedsRetained
+      summary.moneyGained += res.soldMoney
+    }
+  }
   if (!opts.offline) {
     for (const field of Object.values(state.fields)) {
-      if (field.use === 'station') {
-        const k = stationKnowledgePerSec(field.stationLevel ?? 1) * dtSec
+      if (field.use === 'lab') {
+        const k = labKnowledgePerSec(field.lab?.level ?? 1) * dtSec
         if (k > 0) {
           state.knowledge += k
           summary.knowledgeGained += k
@@ -609,17 +793,12 @@ export function totalSeeds(state: Pick<GameState, 'lots'>): number {
 export function knowledgePerSec(state: Pick<GameState, 'fields'>): number {
   let rate = 0
   for (const f of Object.values(state.fields)) {
-    if (f.use === 'station') rate += stationKnowledgePerSec(f.stationLevel ?? 1)
+    if (f.use === 'lab') rate += labKnowledgePerSec(f.lab?.level ?? 1)
   }
   return rate
 }
 
-/** 当前每秒经费产出（供 HUD） */
-export function moneyPerSec(state: Pick<GameState, 'plants'>): number {
-  let rate = 0
-  for (const p of Object.values(state.plants)) {
-    if (p.stage === 'dead' || !p.phenotype || p.inTrial) continue
-    rate += p.phenotype.yieldPerSec * stageYieldFactor(p.stage)
-  }
-  return rate
+/** 普通农田不再按秒产钱：成熟时一次性售粮（此接口保留给 HUD，恒为 0） */
+export function moneyPerSec(_state: Pick<GameState, 'plants' | 'fields'>): number {
+  return 0
 }

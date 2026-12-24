@@ -209,10 +209,18 @@ export interface LabLogEntry {
   tone?: 'info' | 'success' | 'warn'
 }
 
+/** 实验室「小田地」：若干单株育苗床位（选变异单株、扩繁留种） */
+export interface SmallFieldState {
+  beds: Array<string | null>
+}
+
 export interface LabState {
   level: 1 | 2 | 3 | 4
   shelves: Culture[]
-  settings: { temp: number; photoperiod: 0 | 12 | 24 }
+  /** 实验室小田地（单株床位；旧存档缺省时按容量补齐） */
+  smallField?: SmallFieldState
+  /** 培养温度（18~30℃，连续）与光周期（0~24h，连续） */
+  settings: { temp: number; photoperiod: number }
   /** 配液台当前选用的培养基配方（接种时按它扣耗材） */
   recipe: MediumRecipe
   /** 最近动态（最多保留 10 条） */
@@ -336,6 +344,12 @@ export interface PlantState {
   backgroundRecovery?: number
   /** 是否种在试验田小区里（不产经费，只出数据与种子） */
   inTrial?: boolean
+  /** 试验田小区代表的品系群体株数（不逐株模拟，按品系平均表现） */
+  population?: number
+  /** 是否种在实验室小田地的单株床位里（可选可育、可留种扩繁，不产经费） */
+  inLabBed?: boolean
+  /** 实验室小田地床位序号 */
+  labBed?: number
   /** 试验田内的小区序号 */
   plotIndex?: number
   /** 小区内第几株 */
@@ -395,7 +409,7 @@ export interface PhenotypeOptions {
   fertilityProb?: number
   /** 显式纯度（缺省由基因型算；芽变可降低） */
   purity?: number
-  /** 是否 F1（杂种优势只作用于 F1） */
+  /** 亲本纯度 → 杂种优势（%）：不再只看 F1，凡基因型杂合就有优势（自交/同系交配会掉优势） */
   isF1?: boolean
 }
 

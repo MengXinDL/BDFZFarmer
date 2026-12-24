@@ -45,13 +45,13 @@ export const GUIDE_STEPS: GuideStepDef[] = [
   {
     id: 'plant-seed',
     title: '种下第一株',
-    text: '主岛选中后按「种植」，选狗尾草种子种下去（引导期自动快进到成熟）。',
+    text: '主岛选中后按「种植」，选狗尾草种子种下去。',
     reward: { money: 6000 },
   },
   {
     id: 'view-card',
-    title: '看看单株',
-    text: '选中岛上的作物，按「单株」打开单株卡——同一批种子，每株也长得不一样。',
+    title: '看看作物详情',
+    text: '选中岛上的作物，打开详情看看它的长势和性状。',
     reward: { money: 6000 },
   },
   {

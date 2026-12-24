@@ -8,6 +8,7 @@ import { STARTER_LOT_ID } from './lots'
 import { FIELD_SLOTS, computePlantPhenotype, fieldSlotIds } from './plants'
 import { cloneGenotype } from './genetics'
 import { makeIndividual } from './individual'
+import { ensureSmallField, newLabState } from './lab'
 
 export const SAVE_KEY = 'bdfzfarmer2.save.v2'
 
@@ -156,6 +157,21 @@ export function parseSave(raw: string): GameState | null {
       settings: { ...base.settings, ...(data.settings ?? {}) },
       seq: { ...base.seq, ...(data.seq ?? {}) },
     } as GameState
+    // v0.22：旧「试验站」格并入实验室（保留等级，其余按新实验室初始化）
+    for (const f of Object.values(merged.fields)) {
+      const legacy = f as typeof f & { use: string; stationLevel?: number }
+      const legacyUse: string = (f as { use: string }).use
+      if (legacyUse === 'station') {
+        const lv = Math.max(1, Math.min(4, Math.floor(legacy.stationLevel ?? 1)))
+        f.use = 'lab'
+        f.lab = newLabState()
+        f.lab.level = lv as 1 | 2 | 3 | 4
+        delete legacy.stationLevel
+      }
+      if (f.use === 'lab' && f.lab) {
+        ensureSmallField(f.lab)
+      }
+    }
     if (data.economyVersion !== ECONOMY_VERSION) {
       migrateEconomy(merged, typeof data.economyVersion === 'number' ? data.economyVersion : 0)
     }

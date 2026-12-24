@@ -3,10 +3,18 @@ import { computed } from 'vue'
 import { useGameStore } from '@/stores/game'
 import { useUiStore } from '@/stores/ui'
 import { getSpecies } from '@/game/config/species'
-import { FIELD_SLOTS, fieldPlantIds, fieldPopulation, plantsPerUnitOf, remainingGrowthDays } from '@/game/core/plants'
+import {
+  FIELD_SLOTS,
+  fieldPlantIds,
+  fieldPopulation,
+  harvestGrainValue,
+  harvestSeedYield,
+  plantsPerUnitOf,
+  remainingGrowthDays,
+} from '@/game/core/plants'
 import { cellKey } from '@/game/core/state'
 import AppIcon from './AppIcon.vue'
-import { fmtAmount, fmtRate } from '@/game/config/format'
+import { fmtAmount } from '@/game/config/format'
 
 const game = useGameStore()
 const ui = useUiStore()
@@ -57,9 +65,25 @@ const purityLabel = computed(() => {
 const remainText = computed(() => {
   const p = plant.value
   if (!p) return ''
-  if (p.stage === 'mature') return `种子累积 ${p.seedAccum.toFixed(2)} 粒`
+  if (p.stage === 'mature') {
+    if (p.inTrial || p.inLabBed) return `种子累积 ${p.seedAccum.toFixed(2)} 粒`
+    return '成熟 · 生产群体 · 即将自动收割'
+  }
   const d = remainingGrowthDays(p)
   return Number.isFinite(d) ? `剩余约 ${d.toFixed(1)} 游戏日成熟` : '环境不适，停止生长'
+})
+// 普通农田留种率：0=全卖粮；留种部分作种、其余卖粮（成熟一次性收割）
+const retentionPct = computed(() => Math.round((field.value?.seedRetention ?? 0) * 100))
+const autoSowOn = computed(() => field.value?.autoSow !== false)
+const isOrdinaryField = computed(() => {
+  const p = plant.value
+  return !!p && !p.inTrial && !p.inLabBed && field.value?.use === 'crop'
+})
+const showHarvestMoney = computed(() => {
+  const p = plant.value
+  if (!p) return 0
+  if (!isOrdinaryField.value) return harvestGrainValue(p, game.gameDaySeconds)
+  return harvestGrainValue(p, game.gameDaySeconds) * (1 - retentionPct.value / 100)
 })
 
 const tags = computed(() => {
@@ -96,18 +120,26 @@ const tags = computed(() => {
     <div class="pc-grid">
       <div><em>株高</em><b>{{ ph.height.toFixed(1) }} cm</b></div>
       <div><em>熟期</em><b>{{ ph.growthDays.toFixed(1) }} 游戏日</b></div>
-      <div><em>产出</em><b>¥{{ fmtRate(ph.yieldPerSec) }}/秒</b></div>
-      <div><em>产种</em><b>{{ ph.seedPerSec.toFixed(3) }} 粒/秒</b></div>
+      <div><em>一季产粮</em><b>¥{{ fmtAmount(showHarvestMoney) }}</b></div>
+      <div><em>一季种子</em><b>{{ harvestSeedYield(plant, game.gameDaySeconds) }} 粒</b></div>
       <div><em>环境系数</em><b>×{{ ph.envFactor.combined.toFixed(2) }}</b></div>
       <div>
         <em>倒伏</em>
         <b>{{ Math.round((ph.lodgingRisk ?? 0) * 100) }}%{{ ph.lodged ? ' · 已倒伏（折减）' : '' }}</b>
       </div>
-      <div><em>已产经费</em><b>¥{{ fmtAmount(plant.earned) }}</b></div>
+      <div><em>收割</em><b>成熟自动收割售卖</b></div>
       <div class="pc-wide">
         <em>群体</em>
-        <b v-if="plant.inTrial">试验小区 · 每株当量 {{ unit }} 株</b>
-        <b v-else>本格 {{ siblings.length }}/{{ FIELD_SLOTS }} 单元/亩 · 约 {{ fieldEq }} 株当量（本株 {{ unit }} 株）</b>
+        <b v-if="plant.inTrial">试验田小区 · 品系群体约 {{ plant.population ?? 10000 }} 株</b>
+        <b v-else-if="plant.inLabBed">实验室小田地 床位 {{ (plant.labBed ?? 0) + 1 }} · 单株</b>
+        <b v-else>本格 {{ siblings.length }}/{{ FIELD_SLOTS }} 单元/亩 · 约 {{ fieldEq }} 株当量（本单元 {{ unit }} 株 · 群体平均）</b>
+      </div>
+      <div v-if="isOrdinaryField">
+        <em>留种率</em>
+        <b>
+          {{ retentionPct }}% · 卖粮 {{ 100 - retentionPct }}% ·
+          {{ retentionPct > 0 ? (autoSowOn ? '留种自动播种' : '留种入种子库') : '不留种' }}
+        </b>
       </div>
       <div><em>受损株</em><b>约 {{ Math.round((ph.pestDamage + ph.diseaseDamage) * unit) }} 株当量</b></div>
     </div>
@@ -123,7 +155,7 @@ const tags = computed(() => {
       </div>
     </div>
 
-    <div class="pc-sec">
+    <div v-if="plant.inLabBed" class="pc-sec">
       <h4>这株的个体差异</h4>
       <div class="pc-diff">
         <span>生长势 ×{{ plant.individual.vigor.toFixed(2) }}</span>

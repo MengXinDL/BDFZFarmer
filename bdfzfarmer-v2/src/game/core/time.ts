@@ -32,32 +32,39 @@ export const SCENE_TIME_SCALE = {
 
 // ---------- 离线结算（v0.16）：长时间可挂机，但速率逐渐减慢 ----------
 
-/** 离线前 4 小时按全速结算 */
+/** 离线前 4 小时按全速结算（基础时长） */
 export const OFFLINE_FULL_SPEED_SECONDS = 4 * 3600
-/** 超出部分按指数衰减，时间常数 8 小时（等效结算上限约 12 小时） */
+/** 超出部分按指数衰减，时间常数 8 小时（基础等效上限约 12 小时） */
 export const OFFLINE_DECAY_TAU_SECONDS = 8 * 3600
-/** 等效结算时长渐近上限：4h + 8h = 12h */
-export const OFFLINE_EFFECTIVE_CAP_SECONDS = OFFLINE_FULL_SPEED_SECONDS + OFFLINE_DECAY_TAU_SECONDS
+/** 基础等效时长渐近上限：4h + 8h = 12h */
+export const OFFLINE_BASE_CAP_SECONDS = OFFLINE_FULL_SPEED_SECONDS + OFFLINE_DECAY_TAU_SECONDS
+/** 挂机收益系数：离线结算折算为十分之一（v0.22） */
+export const OFFLINE_YIELD_FACTOR = 0.1
+/** 折算后的等效结算时长渐近上限（1.2h） */
+export const OFFLINE_EFFECTIVE_CAP_SECONDS = OFFLINE_BASE_CAP_SECONDS * OFFLINE_YIELD_FACTOR
 
 /**
- * 离线现实秒 → 等效结算秒：
- * - 0~4h：全速（1:1）
- * - 超过 4h：有效速率 = e^(-超出/8h)，长时间累计不封死但越来越慢
- *   （离线 8h≈7.0h 等效，12h≈9.2h，24h≈11.6h，渐近 12h）
+ * 离线现实秒 → 等效结算秒（已乘挂机收益系数 0.1）：
+ * - 0~4h：全速（1:1），再乘 0.1
+ * - 超过 4h：基础部分有效速率 = e^(-超出/8h)，再乘 0.1
+ *   （基础渐近 12h，折算后渐近 1.2h）
  */
 export function offlineEffectiveSeconds(realSeconds: number): number {
   if (!Number.isFinite(realSeconds) || realSeconds <= 0) return 0
-  if (realSeconds <= OFFLINE_FULL_SPEED_SECONDS) return realSeconds
-  const over = realSeconds - OFFLINE_FULL_SPEED_SECONDS
-  return (
-    OFFLINE_FULL_SPEED_SECONDS +
-    OFFLINE_DECAY_TAU_SECONDS * (1 - Math.exp(-over / OFFLINE_DECAY_TAU_SECONDS))
-  )
+  let raw: number
+  if (realSeconds <= OFFLINE_FULL_SPEED_SECONDS) {
+    raw = realSeconds
+  } else {
+    const over = realSeconds - OFFLINE_FULL_SPEED_SECONDS
+    raw = OFFLINE_FULL_SPEED_SECONDS + OFFLINE_DECAY_TAU_SECONDS * (1 - Math.exp(-over / OFFLINE_DECAY_TAU_SECONDS))
+  }
+  return raw * OFFLINE_YIELD_FACTOR
 }
 
-/** 离线结算时的实时收益速率倍率（相对全速，0~1） */
+/** 离线结算时的实时收益速率倍率（相对全速，0~0.1） */
 export function offlineRateFactor(realSeconds: number): number {
-  if (!Number.isFinite(realSeconds) || realSeconds <= OFFLINE_FULL_SPEED_SECONDS) return 1
+  if (!Number.isFinite(realSeconds) || realSeconds <= 0) return OFFLINE_YIELD_FACTOR
+  if (realSeconds <= OFFLINE_FULL_SPEED_SECONDS) return OFFLINE_YIELD_FACTOR
   const over = realSeconds - OFFLINE_FULL_SPEED_SECONDS
-  return Math.exp(-over / OFFLINE_DECAY_TAU_SECONDS)
+  return OFFLINE_YIELD_FACTOR * Math.exp(-over / OFFLINE_DECAY_TAU_SECONDS)
 }

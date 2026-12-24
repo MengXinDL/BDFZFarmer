@@ -23,9 +23,10 @@ const PRESETS = [
   { units: 10, name: '常规', hint: '10 单元·10 万株/亩' },
   { units: 16, name: '密植', hint: '16 单元·16 万株/亩' },
 ] as const
+const isBed = computed(() => picker.value?.bedIndex !== undefined)
 const targetUnits = ref(16)
 const targetCount = computed(() => {
-  if (!picker.value || picker.value.plotIndex !== undefined) return 0
+  if (!picker.value || picker.value.plotIndex !== undefined || isBed.value) return 0
   return Math.min(freeSlots.value, Math.max(0, targetUnits.value - filled.value))
 })
 const guidingText = computed(() => (targetUnits.value >= FIELD_SLOTS ? '种满' : `播到${targetUnits.value}单元`))
@@ -53,6 +54,12 @@ function purityText(lot: (typeof lots.value)[number]): string {
 function plant(lotId: string) {
   const p = picker.value
   if (!p) return
+  if (isBed.value) {
+    const res = game.plantInBed(p.x, p.y, p.bedIndex!, lotId)
+    if (!res.ok) ui.toast(res.reason ?? '种不下去', 'warn')
+    else ui.closeSeedPicker()
+    return
+  }
   if (p.plotIndex === undefined && freeSlots.value <= 0) {
     ui.toast(`本格 ${FIELD_SLOTS} 个单元已满（可间苗/铲除或换一块岛）`, 'warn')
     ui.closeSeedPicker()
@@ -109,7 +116,10 @@ function close() {
       <div class="head">
         <div class="title">
           <AppIcon name="seed" :size="20" />
-          <template v-if="picker.plotIndex !== undefined">
+          <template v-if="picker.bedIndex !== undefined">
+            选一份种子 · 实验室小田地 床位 {{ picker.bedIndex + 1 }}
+          </template>
+          <template v-else-if="picker.plotIndex !== undefined">
             选一份种子 · 试验田 {{ plotLabel(picker.plotIndex) }} 小区
           </template>
           <template v-else>播种 · ({{ picker.x }}, {{ picker.y }}) · 单元 {{ filled }}/{{ FIELD_SLOTS }}（每亩）</template>
@@ -119,15 +129,18 @@ function close() {
         </button>
       </div>
       <p class="hint">
-        <template v-if="picker.plotIndex !== undefined">
-          小区播 3 株（不足 3 粒按现有粒数）；试验田不产经费，只出数据与留种材料。
+        <template v-if="picker.bedIndex !== undefined">
+          床位播 1 粒 → 1 株单株（保留个体差异）；成熟后可自交/杂交留种，挑出变异株扩繁。
+        </template>
+        <template v-else-if="picker.plotIndex !== undefined">
+          小区播 1 粒 → 1 个品系群体（约 1 万株，按品系平均表现）；用于品系间杂交，不产经费。
         </template>
         <template v-else>
-          1 粒种子 = 1 个播种单元（麦子 1 单元 = 1 万株；每格 4×4 共 {{ FIELD_SLOTS }} 单元，满格 16 万株 ≈ 一亩，还剩 {{ freeSlots }} 个单元）。
+          1 粒种子 = 1 个播种单元（麦子 1 单元 = 1 万株；每格 4×4 共 {{ FIELD_SLOTS }} 单元，还剩 {{ freeSlots }} 个单元）。
           点种子播 1 单元可连续点；先选每亩播种量再按「播到方案」一次播完（逐粒扣种）——过密（>8 单元）会提高倒伏率，也会放大病虫害。
         </template>
       </p>
-      <div v-if="picker.plotIndex === undefined" class="density-row" role="group" aria-label="每亩播种量">
+      <div v-if="picker.plotIndex === undefined && !isBed" class="density-row" role="group" aria-label="每亩播种量">
         <span class="density-label">每亩播种量</span>
         <button
           v-for="pr in PRESETS"
@@ -148,7 +161,7 @@ function close() {
           <button
             class="lot"
             type="button"
-            :disabled="lot.count <= 0 || (picker.plotIndex === undefined && freeSlots <= 0)"
+            :disabled="lot.count <= 0 || (picker.plotIndex === undefined && !isBed && freeSlots <= 0)"
             @click="plant(lot.id)"
           >
             <span class="lot-ico"><AppIcon name="seed" :size="24" /></span>
@@ -168,7 +181,7 @@ function close() {
             <span class="lot-count">×{{ lot.count }}</span>
           </button>
           <button
-            v-if="picker.plotIndex === undefined"
+            v-if="picker.plotIndex === undefined && !isBed"
             class="lot-fill"
             type="button"
             :disabled="guided || lot.count <= 0 || freeSlots <= 0"
@@ -181,7 +194,7 @@ function close() {
         </div>
       </div>
       <div v-else class="empty">还没有任何种子</div>
-      <button v-if="picker.plotIndex === undefined" class="done-btn" type="button" @click="close">
+      <button v-if="picker.plotIndex === undefined && !isBed" class="done-btn" type="button" @click="close">
         完成 · 本格 {{ filled }}/{{ FIELD_SLOTS }} 单元/亩
       </button>
     </section>

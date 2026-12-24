@@ -19,11 +19,10 @@ import {
   fieldPressureAt,
   fieldSlotIds,
   fieldSowingLabel,
+  harvestGrainValue,
+  harvestSeedYield,
   plantsPerUnitOf,
   remainingGrowthDays,
-  stageYieldFactor,
-  stationKnowledgePerSec,
-  stationUpgradeCost,
 } from '@/game/core/plants'
 import { cropIconOf } from '@/game/config/cropIcons'
 import { fmtAmount, fmtRate } from '@/game/config/format'
@@ -34,8 +33,11 @@ import {
   LAB_LEVEL_CAP,
   RECIPES,
   STAGE_LABEL,
+  labKnowledgePerSec,
   labShelfCapacity,
   labUpgradeCost,
+  photoLabel,
+  smallFieldCapacity,
 } from '@/game/core/lab'
 import { LAND_INFOS } from '@/game/config/landInfo'
 import type { ILandInfo } from '@/game/core/landTypes'
@@ -44,7 +46,7 @@ import AppIcon from './AppIcon.vue'
 const game = useGameStore()
 const ui = useUiStore()
 
-type FoldKey = 'cell' | 'crop' | 'station' | 'trial' | 'lab' | 'ghost'
+type FoldKey = 'cell' | 'crop' | 'trial' | 'lab' | 'ghost'
 // 桌面端默认展开；手机/矮屏默认折叠成标题行，避免一选中就盖住浮岛
 const mq =
   typeof window !== 'undefined'
@@ -62,7 +64,6 @@ onBeforeUnmount(() => mq?.removeEventListener('change', onMq))
 const folds = reactive<Record<FoldKey, boolean>>({
   cell: !compact,
   crop: !compact,
-  station: !compact,
   trial: !compact,
   lab: !compact,
   ghost: !compact,
@@ -78,6 +79,7 @@ const blocked = computed(
     ui.introOpen ||
     ui.taskOpen ||
     ui.settingsOpen ||
+    ui.seedLibraryOpen ||
     !!ui.confirm ||
     !!ui.plantCardId ||
     !!ui.seedPicker ||
@@ -119,7 +121,6 @@ const cropUnit = computed(() => (plant.value ? plantsPerUnitOf(plant.value.speci
 const guided = computed(() => game.tutorial.mode === 'guided')
 const sowingLabel = computed(() => fieldSowingLabel(game, field.value))
 const lodgingRiskPct = computed(() => Math.round(fieldLodgingRisk(field.value) * 100))
-const lodgedCount = computed(() => plants.value.filter((p) => p.phenotype?.lodged).length)
 const sowPips = computed(() =>
   fieldSlotIds(field.value).map((id) => {
     const p = id ? game.plants[id] : undefined
@@ -137,10 +138,35 @@ function thinOne() {
   if (!res.ok && res.reason) ui.toast(res.reason, 'warn')
 }
 const cropMature = computed(() => plants.value.filter((p) => p.stage === 'mature').length)
-const cropSumYield = computed(() =>
-  plants.value.reduce((acc, p) => acc + (p.phenotype?.yieldPerSec ?? 0), 0),
+// 成熟一次性收割：卖粮 = 一季产粮 × (1 - 留种率)；留种 = 一季种子 × 留种率（默认自动播回本格）
+const retentionPct = computed(() => Math.round((field.value?.seedRetention ?? 0) * 100))
+const autoSowOn = computed(() => field.value?.autoSow !== false)
+const cropHarvestMoney = computed(() =>
+  plants.value.reduce(
+    (acc, p) => acc + harvestGrainValue(p, game.gameDaySeconds) * (1 - retentionPct.value / 100),
+    0,
+  ),
 )
-const cropSumEarned = computed(() => plants.value.reduce((acc, p) => acc + p.earned, 0))
+const cropRetainSeeds = computed(() => {
+  if (retentionPct.value <= 0) return 0
+  return plants.value.reduce((acc, p) => {
+    const total = harvestSeedYield(p, game.gameDaySeconds)
+    if (total <= 0) return acc
+    return acc + Math.min(total, Math.max(1, Math.round((total * retentionPct.value) / 100)))
+  }, 0)
+})
+function onRetentionInput(e: Event) {
+  const f = field.value
+  if (!f) return
+  const v = Number((e.target as HTMLInputElement).value)
+  if (!Number.isFinite(v)) return
+  game.setFieldRetention(f.x, f.y, v / 100)
+}
+function onAutoSowChange(e: Event) {
+  const f = field.value
+  if (!f) return
+  game.setFieldAutoSow(f.x, f.y, (e.target as HTMLInputElement).checked)
+}
 const densityFactor = computed(() => fieldDensityFactor(field.value))
 const diversityFactor = computed(() => (field.value ? fieldDiversityFactor(game, field.value) : 1))
 // 本格实际病虫害压力（爆发扩散 × 疏密 × 间行多样性）
@@ -189,11 +215,6 @@ const remainText = computed(() => {
 })
 const cropTags = computed(() => (ph.value?.labels ?? []).filter((x) => x !== '落粒' && x !== '不落粒'))
 
-const stationLevel = computed(() => field.value?.stationLevel ?? 1)
-const stationRate = computed(() => stationKnowledgePerSec(stationLevel.value))
-const stationNext = computed(() => stationKnowledgePerSec(stationLevel.value + 1))
-const stationUpCost = computed(() => stationUpgradeCost(stationLevel.value))
-
 const trial = computed(() => field.value?.trial)
 const trialPlanted = computed(() => trial.value?.plots.filter((p) => p.plantIds.length > 0).length ?? 0)
 const trialUpCost = computed(() => (trial.value ? trialUpgradeCost(trial.value.level) : 0))
@@ -226,6 +247,9 @@ const plotSummary = computed(() => {
 // ---------- 实验室（M4） ----------
 const lab = computed(() => (field.value?.use === 'lab' ? field.value.lab : undefined))
 const labCap = computed(() => (lab.value ? labShelfCapacity(lab.value.level) : 0))
+const labKnowledgeRate = computed(() => (lab.value ? labKnowledgePerSec(lab.value.level) : 0))
+const labSmallCap = computed(() => (lab.value ? smallFieldCapacity(lab.value.level) : 0))
+const labSmallUsed = computed(() => (lab.value?.smallField?.beds ?? []).filter(Boolean).length)
 const labUpCost = computed(() => (lab.value ? labUpgradeCost(lab.value.level) : 0))
 const labShelfSummary = computed(() =>
   (lab.value?.shelves ?? []).map((c) => ({
@@ -248,7 +272,6 @@ const adjacentLabCount = computed(() => {
 const useLabel = computed(() => {
   const f = field.value
   if (!f) return '待购'
-  if (f.use === 'station') return '试验站'
   if (f.use === 'trial') return '试验田'
   if (f.use === 'lab') return '实验室'
   if (f.use === 'crop' || plant.value) return '作物'
@@ -356,7 +379,7 @@ function fmtDays(sec: number): string {
               :class="{ filled: pip.filled }"
               :style="pip.filled ? { background: pip.color } : undefined"
             />
-            <span class="sow-count">{{ cropCount }}/{{ FIELD_SLOTS }} 单元 · 一格 = 一亩</span>
+            <span class="sow-count">{{ cropCount }}/{{ FIELD_SLOTS }} 单元</span>
           </div>
           <div class="sow-actions">
             <button
@@ -377,43 +400,48 @@ function fmtDays(sec: number): string {
             >
               － 间苗（去 1 单元）
             </button>
-            <span class="sow-hint">
-              每单元约 {{ cropUnit }} 株 · ≤{{ FIELD_LODGING_SAFE_UNITS }} 单元无倒伏风险
+            <span class="sow-hint">每单元约 {{ cropUnit }} 株</span>
+          </div>
+          <div class="retention-row">
+            <span class="retention-label">留种率</span>
+            <input
+              class="retention-range"
+              type="range"
+              min="0"
+              max="100"
+              step="5"
+              aria-label="普通农田留种率"
+              :value="retentionPct"
+              @input="onRetentionInput"
+            />
+            <b class="retention-val">{{ retentionPct }}%</b>
+            <span class="retention-note">
+              {{ retentionPct > 0 ? `成熟后留 ${retentionPct}% 作种 · 卖 ${100 - retentionPct}% 换经费` : '全卖粮，不留种（成熟收割后田空出）' }}
             </span>
+            <label class="autosow-toggle">
+              <input type="checkbox" :checked="autoSowOn" @change="onAutoSowChange" />
+              <span>留种后自动播种回本格</span>
+            </label>
           </div>
         </div>
 
         <div class="kvs">
-          <div><em>播种单元</em><b>{{ cropCount }}/{{ FIELD_SLOTS }}（空 {{ FIELD_SLOTS - cropCount }} 单元 · 一格=一亩）</b></div>
+          <div><em>播种单元</em><b>{{ cropCount }}/{{ FIELD_SLOTS }}（空 {{ FIELD_SLOTS - cropCount }} 单元）</b></div>
           <div><em>群体当量</em><b>约 {{ cropEq }} 株（每单元当量 {{ cropUnit }} 株）</b></div>
-          <div><em>合计产出</em><b>¥{{ fmtRate(cropSumYield) }}/秒</b></div>
-          <div><em>已产经费</em><b>¥{{ fmtAmount(cropSumEarned) }}</b></div>
+          <div><em>预计卖粮</em><b>¥{{ fmtAmount(cropHarvestMoney) }}/季（成熟一次性收割）</b></div>
           <div>
-            <em>疏密系数</em>
-            <b>×{{ densityFactor.toFixed(2) }}（{{ cropCount }} 单元：稀植病虫害压力更低）</b>
+            <em>留种率</em>
+            <b>{{ retentionPct }}%{{ retentionPct > 0 ? ` · 预计留种 ${cropRetainSeeds} 粒/季` : '（全卖粮）' }}</b>
           </div>
-          <div>
-            <em>倒伏（过密）</em>
-            <b>
-              风险 {{ lodgingRiskPct }}%{{ lodgedCount ? ` · 已倒伏 ${lodgedCount} 株（产出×0.55 / 产种×0.60）` : ' · 当前未倒伏' }}
-            </b>
-          </div>
-          <div>
-            <em>间行效应</em>
-            <b>{{ diversityFactor < 1 ? '混种 ≥2 品系 · 病虫害压力 ×0.75' : '单一品系 · 无间行屏障' }}</b>
-          </div>
-          <div>
-            <em>本格虫害压力</em>
-            <b>{{ pestPressurePct }}%{{ pestPressurePct > 0 ? `（约 ${Math.round((pestPressurePct / 100) * cropEq)} 株当量受害）` : '' }}</b>
-          </div>
-          <div>
-            <em>本格病害压力</em>
-            <b>{{ diseasePressurePct }}%{{ diseasePressurePct > 0 ? `（约 ${Math.round((diseasePressurePct / 100) * cropEq)} 株当量受害）` : '' }}</b>
-          </div>
+          <div><em>留种去向</em><b>{{ autoSowOn ? '默认自动播种回本格' : '不自动播种（入种子库）' }}</b></div>
+          <div><em>倒伏风险</em><b>{{ lodgingRiskPct }}%</b></div>
+          <div><em>间行混种</em><b>{{ diversityFactor < 1 ? '病虫压力已降低' : '单一品系' }}</b></div>
+          <div><em>本格虫害压力</em><b>{{ pestPressurePct }}%</b></div>
+          <div><em>本格病害压力</em><b>{{ diseasePressurePct }}%</b></div>
         </div>
 
         <div class="fold-sub">
-          <h5>各株（{{ cropCount }} 株 · 点开单株卡可前后切换）</h5>
+          <h5>各单元（{{ cropCount }} 单元 · 点开查看）</h5>
           <div class="cell-plants">
             <button
               v-for="p in plants"
@@ -425,9 +453,9 @@ function fmtDays(sec: number): string {
               <span class="cp-id">#{{ p.id }}</span>
               <span class="cp-name">{{ spOf(p).name }}</span>
               <span class="cp-meta">
-                {{ stageOf(p) }} {{ Math.floor(p.growth * 100) }}% · 纯度 {{ p.purity }}% · ¥{{
-                  fmtRate(p.phenotype?.yieldPerSec ?? 0)
-                }}/秒{{ p.phenotype?.lodged ? ' · 倒伏' : '' }}{{ p.seedHarvested ? ' · 已留种' : '' }}
+                {{ stageOf(p) }} {{ Math.floor(p.growth * 100) }}% · 纯度 {{ p.purity }}% · 一季 ¥{{
+                  fmtAmount(harvestGrainValue(p, game.gameDaySeconds))
+                }}
               </span>
               <span class="cp-arrow">›</span>
             </button>
@@ -435,7 +463,7 @@ function fmtDays(sec: number): string {
         </div>
 
         <div class="fold-sub">
-          <h5>首株详情 #{{ plant.id }}（{{ species.name }}）</h5>
+          <h5>首单元详情 #{{ plant.id }}（{{ species.name }}）</h5>
           <div class="kvs">
             <div><em>品种</em><b>{{ species.name }} · #{{ plant.id }} · 单元位 {{ (plant.slotInField ?? 0) + 1 }}</b></div>
             <div>
@@ -445,20 +473,15 @@ function fmtDays(sec: number): string {
             <div><em>阶段</em><b>{{ stageLabel }} {{ Math.floor(plant.growth * 100) }}%</b></div>
             <div><em>熟期</em><b>{{ ph.growthDays.toFixed(1) }} 游戏日</b></div>
             <div><em>株高</em><b>{{ ph.height.toFixed(1) }} cm</b></div>
-            <div><em>产出</em><b>¥{{ fmtRate(ph.yieldPerSec) }}/秒（本单元当量 {{ cropUnit }} 株）</b></div>
-            <div><em>当前产出系数</em><b>×{{ stageYieldFactor(plant.stage).toFixed(2) }}</b></div>
-            <div><em>产种</em><b>{{ ph.seedPerSec.toFixed(3) }} 粒/秒</b></div>
+            <div><em>一季产粮</em><b>¥{{ fmtAmount(harvestGrainValue(plant, game.gameDaySeconds)) }}（成熟售卖）</b></div>
+            <div><em>一季种子</em><b>约 {{ harvestSeedYield(plant, game.gameDaySeconds) }} 粒</b></div>
             <div><em>环境系数</em><b>×{{ ph.envFactor.combined.toFixed(2) }}</b></div>
             <div>
               <em>倒伏风险</em>
               <b>{{ Math.round(ph.lodgingRisk * 100) }}%{{ ph.lodged ? ' · 已倒伏（产出/产种已折减）' : '' }}</b>
             </div>
-            <div><em>已产经费</em><b>¥{{ fmtAmount(plant.earned) }}</b></div>
-            <div><em>种子累积</em><b>{{ plant.seedAccum.toFixed(2) }} 粒</b></div>
-            <div>
-              <em>留种</em>
-              <b>{{ plant.seedHarvested ? '已留过种（每株一次）' : plant.stage === 'mature' ? '可留种 / 杂交' : '成熟后可留种' }}</b>
-            </div>
+            <div><em>收割</em><b>成熟自动收割 · {{ autoSowOn ? '留种自动播种' : '不自动播种' }}</b></div>
+            <div><em>生产群体系</em><b>群体平均，不可作育种亲本</b></div>
             <div><em>杂种优势</em><b>+{{ (ph.heterosisPct ?? 0).toFixed(0) }}%</b></div>
             <div><em>进程</em><b>{{ remainText }}</b></div>
           </div>
@@ -477,26 +500,6 @@ function fmtDays(sec: number): string {
         </div>
 
         <div class="fold-sub">
-          <h5>个体差异</h5>
-          <div class="kvs kvs--tight">
-            <div><em>生长势</em><b>×{{ plant.individual.vigor.toFixed(2) }}</b></div>
-            <div><em>株高偏差</em><b>×{{ plant.individual.heightBias.toFixed(2) }}</b></div>
-            <div>
-              <em>熟期偏差</em>
-              <b>{{ plant.individual.daysBias >= 0 ? '+' : '' }}{{ plant.individual.daysBias.toFixed(2) }} 天</b>
-            </div>
-            <div><em>粒色深浅</em><b>{{ plant.individual.colorShade.toFixed(2) }}</b></div>
-            <div>
-              <em>微环境</em>
-              <b>
-                {{ plant.individual.microEnv.temp >= 0 ? '+' : '' }}{{ plant.individual.microEnv.temp.toFixed(2) }}℃ /
-                {{ plant.individual.microEnv.moist >= 0 ? '+' : '' }}{{ plant.individual.microEnv.moist.toFixed(2) }}湿
-              </b>
-            </div>
-          </div>
-        </div>
-
-        <div class="fold-sub">
           <h5>抗性与当前受害</h5>
           <div class="kvs kvs--tight">
             <div><em>抗虫</em><b>{{ Math.round(ph.pestResistance * 100) }}%</b></div>
@@ -505,10 +508,6 @@ function fmtDays(sec: number): string {
             <div><em>病害损伤</em><b>{{ Math.round(ph.diseaseDamage * 100) }}%</b></div>
           </div>
         </div>
-        <p class="fold-note">
-          1 粒种子 = 1 个播种单元（麦子 1 单元 = 1 万株）；每格 4×4 共 {{ FIELD_SLOTS }} 单元 = 16 万株 ≈ 一亩。
-          过密（&gt;{{ FIELD_LODGING_SAFE_UNITS }} 单元）提高倒伏风险并放大病虫害；间行混种可压低病虫害压力。基因型未知（需在实验室检测揭示）。
-        </p>
       </div>
     </section>
 
@@ -528,14 +527,16 @@ function fmtDays(sec: number): string {
       </button>
       <div v-if="folds.lab" id="fold-lab" class="fold-body">
         <div class="kvs">
-          <div><em>等级</em><b>Lv{{ lab.level }}（M4 上限 Lv{{ LAB_LEVEL_CAP }}）</b></div>
-          <div><em>设备</em><b>{{ lab.level >= 2 ? '配液台 / 超净台 / 培养架 / 加倍槽' : '配液台 / 超净台 / 培养架' }}</b></div>
-          <div><em>培养架皿位</em><b>{{ lab.shelves.length }}/{{ labCap }}（Lv1 8 · Lv2 12）</b></div>
+          <div><em>等级</em><b>Lv{{ lab.level }}</b></div>
+          <div><em>设备</em><b>{{ lab.level >= 2 ? '配液台 / 超净台 / 培养架 / 小田地 / 加倍槽' : '配液台 / 超净台 / 培养架 / 小田地' }}</b></div>
+          <div><em>知识产出</em><b>+{{ fmtRate(labKnowledgeRate) }}/秒</b></div>
+          <div><em>培养架皿位</em><b>{{ lab.shelves.length }}/{{ labCap }}</b></div>
+          <div><em>小田地</em><b>{{ labSmallUsed }}/{{ labSmallCap }} 床</b></div>
           <div><em>当前培养基</em><b>{{ RECIPES[lab.recipe].name }}（¥{{ RECIPES[lab.recipe].cost }}/皿）</b></div>
-          <div><em>培养温度 / 光照</em><b>{{ lab.settings.temp }}℃ · {{ lab.settings.photoperiod === 0 ? '暗培养' : lab.settings.photoperiod + 'h 光' }}</b></div>
+          <div><em>培养温度 / 光照</em><b>{{ lab.settings.temp.toFixed(1) }}℃ · {{ photoLabel(lab.settings.photoperiod) }}</b></div>
           <div>
             <em>{{ lab.level >= LAB_LEVEL_CAP ? '升级' : '升级费用' }}</em>
-            <b>{{ lab.level >= LAB_LEVEL_CAP ? 'Lv3 设备将在 M5 开放' : '¥' + fmtAmount(labUpCost) + ' → 加倍槽 + 12 皿位' }}</b>
+            <b>{{ lab.level >= LAB_LEVEL_CAP ? '更高等级设备尚未开放' : '¥' + fmtAmount(labUpCost) + ' → 加倍槽 + 12 皿位' }}</b>
           </div>
         </div>
         <div v-if="labShelfSummary.length" class="fold-sub">
@@ -557,36 +558,8 @@ function fmtDays(sec: number): string {
           @click="ui.openLabScene(field!.x, field!.y)"
         >
           <AppIcon name="flask" :size="16" />
-          <span>进入实验室（0.2× 慢放）</span>
+          <span>进入实验室</span>
         </button>
-        <p class="fold-note">实验室不产知识，只消耗知识 + 经费（培养基/试剂耗材）。进入室内会自动慢放到 0.2×，培养物随游戏日照常推进，可快进。</p>
-      </div>
-    </section>
-
-    <!-- 试验站 -->
-    <section v-if="field?.use === 'station'" class="fold" :class="{ open: folds.station }">
-      <button
-        class="fold-head"
-        type="button"
-        :aria-expanded="folds.station"
-        aria-controls="fold-station"
-        @click="toggle('station')"
-      >
-        <span class="fold-ico"><AppIcon name="book" :size="14" /></span>
-        <span class="fold-t">试验站</span>
-        <span class="fold-s">Lv{{ stationLevel }} · 知识 +{{ fmtRate(stationRate) }}/秒</span>
-        <span class="fold-arrow" :class="{ closed: !folds.station }">▾</span>
-      </button>
-      <div v-if="folds.station" id="fold-station" class="fold-body">
-        <div class="kvs">
-          <div><em>等级</em><b>Lv{{ stationLevel }}</b></div>
-          <div><em>知识产出</em><b>+{{ fmtRate(stationRate) }}/秒</b></div>
-          <div><em>1 游戏日产出</em><b>{{ Math.floor(stationRate * game.gameDaySeconds) }} 知识</b></div>
-          <div><em>下一级产出</em><b>+{{ fmtRate(stationNext) }}/秒（×2.8）</b></div>
-          <div><em>升级费用</em><b>¥{{ fmtAmount(stationUpCost) }}</b></div>
-          <div><em>规则</em><b>1 格建筑 · 解锁杂交/回交与试验田</b></div>
-        </div>
-        <p class="fold-note">知识只在在线时产出。离线结算：作物生长与经费照常推进，前 4 小时全速、之后速率逐渐减慢（等效约 12 小时封顶），离线不产知识。</p>
       </div>
     </section>
 
@@ -612,8 +585,8 @@ function fmtDays(sec: number): string {
           <div><em>小区数</em><b>{{ trial.plots.length }} 个</b></div>
           <div><em>已播小区</em><b>{{ trialPlanted }} 个</b></div>
           <div><em>升级费用</em><b>¥{{ fmtAmount(trialUpCost) }}（→ {{ trial.plots.length * 2 }} 小区）</b></div>
-          <div><em>产出</em><b>不产经费，只出数据与种子</b></div>
-          <div><em>播种</em><b>每小区 1 品系 × 3 株</b></div>
+          <div><em>产出</em><b>不产经费，只出数据与留种材料</b></div>
+          <div><em>播种</em><b>每小区 1 个品系（约 1 万株群体）</b></div>
           <div><em>相邻实验室</em><b>{{ adjacentLabCount }} 座（四邻；取材送往这里）</b></div>
         </div>
         <div v-if="plotSummary.length" class="fold-sub">
@@ -627,7 +600,7 @@ function fmtDays(sec: number): string {
             >
               <b>{{ p.label }}</b>
               <template v-if="p.count > 0">
-                {{ p.name }} ×{{ p.count }}<template v-if="p.purity !== undefined"> · {{ p.purity }}%</template>
+                {{ p.name }} · 约 1 万株<template v-if="p.purity !== undefined"> · {{ p.purity }}%</template>
                 <template v-if="p.mature > 0"> · 熟{{ p.mature }}</template>
               </template>
               <template v-else>空</template>
@@ -839,6 +812,58 @@ function fmtDays(sec: number): string {
   font-size: 10.5px;
   font-weight: 600;
   color: #8a6a48;
+}
+.retention-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin-top: 7px;
+  padding: 5px 7px;
+  border-radius: 10px;
+  background: rgba(255, 252, 244, 0.85);
+  border: 1.5px dashed rgba(182, 120, 64, 0.35);
+}
+.retention-label {
+  font-size: 10.5px;
+  font-weight: 900;
+  color: var(--brown-700);
+  white-space: nowrap;
+}
+.retention-range {
+  flex: 1 1 90px;
+  min-width: 70px;
+  accent-color: #b67a40;
+  cursor: pointer;
+}
+.retention-val {
+  min-width: 34px;
+  text-align: right;
+  font-size: 11px;
+  font-weight: 900;
+  color: var(--brown-800);
+}
+.retention-note {
+  flex: 1 1 100%;
+  font-size: 9.5px;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+.autosow-toggle {
+  flex: 1 1 100%;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--brown-700);
+  cursor: pointer;
+}
+.autosow-toggle input {
+  width: 14px;
+  height: 14px;
+  accent-color: #8fb85c;
+  cursor: pointer;
 }
 .cell-plants {
   display: flex;

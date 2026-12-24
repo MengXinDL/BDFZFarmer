@@ -1,7 +1,8 @@
 /**
  * M3 基础育种 + 试验田（纯数据函数，可 vitest 测试）：
  * - 自交留种 / 杂交 / 回交（每粒独立减数分离；同基因型合并为同一批次）
- * - 试验田：建/升级（4/8/16 小区）、小区播种（每小区 1 品系 × 3 株）、单株留种
+ * - 试验田：建/升级（4/8/16 小区）、小区播种（每小区 1 个品系群体，品系间杂交）
+ * - 实验室小田地：单株床位播种，挑选变异单株、自交/杂交扩繁（种子进主库）
  * 规则见设计文档 §6.5 / §6.6 / §6.8
  */
 import { rngFor } from './rng'
@@ -9,11 +10,12 @@ import {
   cloneGenotype,
   crossGenotypes,
   effectiveFertility,
+  genotypeKey,
   pollenFertile,
   selfGenotype,
 } from './genetics'
 import { calcPurity } from './purity'
-import { makeIndividual } from './individual'
+import { makeIndividual, neutralIndividual } from './individual'
 import { POLYPLOID_FERTILITY_GAIN, createEmbryoCulture, hasAdjacentLab } from './lab'
 import { computePlantPhenotype } from './plants'
 import { cellKey } from './state'
@@ -27,8 +29,10 @@ import type { GameState } from './state'
 export const CROSS_KNOWLEDGE_COST = 2000
 /** 建试验田费用（v0.20 全尺度 ×1000：33 → 33000） */
 export const TRIAL_BUILD_COST = 33000
-/** 试验田每小区播种株数 */
-export const TRIAL_PLANTS_PER_PLOT = 3
+/** 试验田每小区播种株数（v0.22：小区 = 1 个品系群体，不再逐株拆分） */
+export const TRIAL_PLANTS_PER_PLOT = 1
+/** 试验田每小区代表的品系群体株数（与普通农田 1 单元当量同尺度） */
+export const TRIAL_POPULATION_PER_PLOT = 10000
 
 /**
  * 部分不育（新合成多倍体）自交/杂交后代的结实率：
@@ -90,7 +94,7 @@ export function trialPlantOffset(
   const c = trialPlotOffset(plotIndex, plotCount)
   const { cols } = trialGrid(plotCount)
   const spread = cols <= 2 ? 0.16 : 0.11
-  return { ox: c.ox + (slot - 1) * spread, oz: c.oz }
+  return { ox: c.ox + (slot - (TRIAL_PLANTS_PER_PLOT - 1) / 2) * spread, oz: c.oz }
 }
 
 // ---------- 收种 / 留种 ----------
@@ -117,21 +121,14 @@ export interface LotHarvestResult {
   embryo?: boolean
 }
 
-/** 稳定的基因型文本 key（用于把同基因型后代合并进同一批次） */
-export function genotypeKey(g: Genotype): string {
-  const parts: string[] = []
-  for (const genome of Object.keys(g).sort()) {
-    const loci = g[genome]!
-    const ls: string[] = []
-    for (const locusId of Object.keys(loci).sort()) {
-      ls.push(`${locusId}:${loci[locusId]!.join('/')}`)
-    }
-    parts.push(`${genome}{${ls.join(',')}}`)
-  }
-  return parts.join('|')
+function isBreedablePlant(plant: PlantState): boolean {
+  return !!plant.inTrial || !!plant.inLabBed
 }
 
 function checkHarvestable(plant: PlantState, label = ''): string | null {
+  if (!isBreedablePlant(plant)) {
+    return `${label}来自普通农田（群体单元），不能用来育种——请到实验室小田地或试验田选品系`
+  }
   if (plant.stage !== 'mature' || plant.growth < 1) return `${label}还没成熟，成熟后才能留种`
   if (plant.seedHarvested) return `${label}已经留过种了（每株只能收一次）`
   const ph = plant.phenotype
@@ -288,6 +285,9 @@ function crossLots(
   if (!mother || !father) return { ok: false, reason: '找不到亲本植株' }
   const motherErr = checkHarvestable(mother, '母本')
   if (motherErr) return { ok: false, reason: motherErr }
+  if (!isBreedablePlant(father)) {
+    return { ok: false, reason: '父本来自普通农田（群体单元），不能用来育种——请到实验室小田地或试验田选品系' }
+  }
   if (father.stage !== 'mature' || father.growth < 1) {
     return { ok: false, reason: '父本还没成熟' }
   }
@@ -408,7 +408,7 @@ export interface PlotResult {
   plantIds?: string[]
 }
 
-/** 在试验田某小区播一个品系（最多 3 株；不足 3 粒就按现有粒数播） */
+/** 在试验田某小区播一个品系：1 粒种子 → 1 个品系群体（约 1 万株，按品系平均表现） */
 export function plantInPlot(
   state: GameState,
   x: number,
@@ -425,42 +425,96 @@ export function plantInPlot(
   if (!lot) return { ok: false, reason: '找不到这份种子' }
   if (lot.count <= 0) return { ok: false, reason: '这份种子已经用完了' }
 
-  const n = Math.min(TRIAL_PLANTS_PER_PLOT, lot.count)
-  lot.count -= n
-  if (lotId === STARTER_LOT_ID) state.starterSeeds = Math.max(0, state.starterSeeds - n)
-  const plantIds: string[] = []
-  for (let slot = 0; slot < n; slot++) {
-    state.seq.plant += 1
-    const id = `p${state.seq.plant}`
-    const plant = {
-      id,
-      lotId: lot.id,
-      speciesId: lot.speciesId,
-      genotype: cloneGenotype(lot.genotype),
-      cytoplasm: lot.cytoplasm,
-      transgenes: lot.transgenes.map((t) => ({ ...t })),
-      fertilityProb: lot.fertilityProb ?? 1,
-      individual: makeIndividual(state.worldSeed, id),
-      generation: lot.generation,
-      backgroundRecovery: lot.backgroundRecovery,
-      x,
-      y,
-      purity: lot.purity,
-      growth: 0,
-      stage: 'seedling',
-      seedAccum: 0,
-      earned: 0,
-      inTrial: true,
-      plotIndex,
-      slotInPlot: slot,
-    } as PlantState
-    plant.phenotype = computePlantPhenotype(state, plant)
-    state.plants[id] = plant
-    plot.plantIds.push(id)
-    plantIds.push(id)
-  }
+  // 小区 = 一个品系群体：每次播 1 粒（代表约 1 万株），不拆成单株对象
+  lot.count -= 1
+  if (lotId === STARTER_LOT_ID) state.starterSeeds = Math.max(0, state.starterSeeds - 1)
+  state.seq.plant += 1
+  const id = `p${state.seq.plant}`
+  const plant = {
+    id,
+    lotId: lot.id,
+    speciesId: lot.speciesId,
+    genotype: cloneGenotype(lot.genotype),
+    cytoplasm: lot.cytoplasm,
+    transgenes: lot.transgenes.map((t) => ({ ...t })),
+    fertilityProb: lot.fertilityProb ?? 1,
+    individual: neutralIndividual(),
+    generation: lot.generation,
+    backgroundRecovery: lot.backgroundRecovery,
+    x,
+    y,
+    purity: lot.purity,
+    growth: 0,
+    stage: 'seedling',
+    seedAccum: 0,
+    earned: 0,
+    inTrial: true,
+    plotIndex,
+    slotInPlot: 0,
+    population: TRIAL_POPULATION_PER_PLOT,
+  } as PlantState
+  plant.phenotype = computePlantPhenotype(state, plant)
+  state.plants[id] = plant
+  plot.plantIds.push(id)
   plot.lotId = lotId
-  return { ok: true, plantIds }
+  return { ok: true, plantIds: [id] }
+}
+
+export interface SmallFieldPlantResult {
+  ok: boolean
+  reason?: string
+  plantId?: string
+}
+
+/**
+ * 实验室「小田地」单株床位播种：1 粒种子 → 1 株真实单株（保留个体差异，可选变异株、扩繁留种）。
+ * 床位归属实验室地块 (labX, labY) 的 lab.smallField.beds[bedIndex]。
+ */
+export function plantInSmallField(
+  state: GameState,
+  labX: number,
+  labY: number,
+  bedIndex: number,
+  lotId: string,
+): SmallFieldPlantResult {
+  const field = state.fields[cellKey(labX, labY)]
+  if (!field || field.use !== 'lab' || !field.lab) return { ok: false, reason: '这里没有实验室' }
+  const sf = field.lab.smallField ?? (field.lab.smallField = { beds: [] })
+  if (bedIndex < 0 || bedIndex >= sf.beds.length) return { ok: false, reason: '没有这个床位' }
+  if (sf.beds[bedIndex]) return { ok: false, reason: '这个床位已经种了' }
+  const lot = state.lots[lotId]
+  if (!lot) return { ok: false, reason: '找不到这份种子' }
+  if (lot.count <= 0) return { ok: false, reason: '这份种子已经用完了' }
+
+  lot.count -= 1
+  if (lotId === STARTER_LOT_ID) state.starterSeeds = Math.max(0, state.starterSeeds - 1)
+  state.seq.plant += 1
+  const id = `p${state.seq.plant}`
+  const plant = {
+    id,
+    lotId: lot.id,
+    speciesId: lot.speciesId,
+    genotype: cloneGenotype(lot.genotype),
+    cytoplasm: lot.cytoplasm,
+    transgenes: lot.transgenes.map((t) => ({ ...t })),
+    fertilityProb: lot.fertilityProb ?? 1,
+    individual: makeIndividual(state.worldSeed, id),
+    generation: lot.generation,
+    backgroundRecovery: lot.backgroundRecovery,
+    x: labX,
+    y: labY,
+    purity: lot.purity,
+    growth: 0,
+    stage: 'seedling',
+    seedAccum: 0,
+    earned: 0,
+    inLabBed: true,
+    labBed: bedIndex,
+  } as PlantState
+  plant.phenotype = computePlantPhenotype(state, plant)
+  state.plants[id] = plant
+  sf.beds[bedIndex] = id
+  return { ok: true, plantId: id }
 }
 
 /** 取试验田里所有植株（按小区、株序） */

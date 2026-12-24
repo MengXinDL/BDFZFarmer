@@ -5,15 +5,14 @@ import { useUiStore } from '@/stores/ui'
 import { cellInfo, cellKey, neighbors4 } from '@/game/core/state'
 import {
   FIELD_SLOTS,
-  STATION_BUILD_COST,
   fieldLodgingRisk,
   fieldPlantIds,
   fieldPopulation,
   fieldSowingLabel,
+  harvestGrainValue,
+  harvestSeedYield,
   plantsPerUnitOf,
   remainingGrowthDays,
-  stationKnowledgePerSec,
-  stationUpgradeCost,
 } from '@/game/core/plants'
 import {
   LAB_BUILD_COST,
@@ -22,7 +21,7 @@ import {
   labShelfCapacity,
   labUpgradeCost,
 } from '@/game/core/lab'
-import { fmtAmount, fmtRate } from '@/game/config/format'
+import { fmtAmount } from '@/game/config/format'
 import { fastForwardCost } from '@/game/core/time'
 import {
   TRIAL_BUILD_COST,
@@ -80,15 +79,26 @@ const cropTitle = computed(() => {
 })
 const fieldCount = computed(() => plants.value.length)
 const fieldEq = computed(() => (field.value ? fieldPopulation(game, field.value) : 0))
-const sumYieldPerSec = computed(() =>
-  plants.value.reduce((acc, p) => acc + (p.phenotype?.yieldPerSec ?? 0), 0),
+const actionRetentionPct = computed(() => Math.round((field.value?.seedRetention ?? 0) * 100))
+const actionAutoSow = computed(() => field.value?.autoSow !== false)
+const sumHarvestMoney = computed(() =>
+  plants.value.reduce(
+    (acc, p) => acc + harvestGrainValue(p, game.gameDaySeconds) * (1 - actionRetentionPct.value / 100),
+    0,
+  ),
 )
+const actionRetainSeeds = computed(() => {
+  if (actionRetentionPct.value <= 0) return 0
+  return plants.value.reduce((acc, p) => {
+    const total = harvestSeedYield(p, game.gameDaySeconds)
+    if (total <= 0) return acc
+    return acc + Math.min(total, Math.max(1, Math.round((total * actionRetentionPct.value) / 100)))
+  }, 0)
+})
 const matureCount = computed(() => plants.value.filter((p) => p.stage === 'mature').length)
-const firstMature = computed(() => plants.value.find((p) => p.stage === 'mature'))
 const fieldUnit = computed(() => (plant.value ? plantsPerUnitOf(plant.value.speciesId) : 0))
 const actionSowing = computed(() => fieldSowingLabel(game, field.value))
 const actionLodgingPct = computed(() => Math.round(fieldLodgingRisk(field.value) * 100))
-const allHarvested = computed(() => plants.value.length > 0 && plants.value.every((p) => p.seedHarvested))
 const fieldRemainDays = computed(() => {
   const ds = plants.value
     .filter((p) => p.stage !== 'mature' && p.stage !== 'dead')
@@ -115,16 +125,6 @@ function guideBlock(step?: string): string {
 
 // ---------- 空地 ----------
 const plantBlock = computed(() => guideBlock('plant-seed'))
-const stationBlock = computed(() => {
-  if (guided.value) return `先完成当前引导步骤：${game.guideDef.title}`
-  const f = field.value
-  if (!f || f.use !== 'empty') return ''
-  if (Math.floor(game.money) < STATION_BUILD_COST) {
-    return `经费不够，还差 ¥${fmtAmount(STATION_BUILD_COST - Math.floor(game.money))}`
-  }
-  return ''
-})
-
 const trialBlock = computed(() => {
   if (guided.value) return `先完成当前引导步骤：${game.guideDef.title}`
   const f = field.value
@@ -155,7 +155,7 @@ const labInfo = computed(() => {
   const upCost = labUpgradeCost(lab.level)
   let upReason = ''
   if (guided.value) upReason = `先完成当前引导步骤：${game.guideDef.title}`
-  else if (lab.level >= LAB_LEVEL_CAP) upReason = `Lv${lab.level + 1} 设备（诱变/检测/转化/融合）将在后续里程碑 M5 开放`
+  else if (lab.level >= LAB_LEVEL_CAP) upReason = `更高等级的实验室设备尚未开放`
   else if (Math.floor(game.money) < upCost) upReason = `经费不够，还差 ¥${fmtAmount(upCost - Math.floor(game.money))}`
   const plantlets = lab.shelves.filter((c) => c.stage === 'plantlet').length
   return { lab, cap, upCost, upReason, plantlets, active: lab.shelves.length - plantlets }
@@ -202,20 +202,6 @@ const ffInfo = computed(() => {
   return { visible: true, label, disabled: false, reason: '' }
 })
 
-// ---------- 试验站 ----------
-const stationLevel = computed(() => field.value?.stationLevel ?? 1)
-const stationRate = computed(() => stationKnowledgePerSec(stationLevel.value))
-const upgradeInfo = computed(() => {
-  const f = field.value
-  if (!f || f.use !== 'station') return { cost: 0, disabled: true, reason: '' }
-  const cost = stationUpgradeCost(f.stationLevel ?? 1)
-  if (guided.value) return { cost, disabled: true, reason: `先完成当前引导步骤：${game.guideDef.title}` }
-  if (Math.floor(game.money) < cost) {
-    return { cost, disabled: true, reason: `经费不够，还差 ¥${fmtAmount(cost - Math.floor(game.money))}` }
-  }
-  return { cost, disabled: false, reason: '' }
-})
-
 // ---------- 试验田 ----------
 const trialLevel = computed(() => field.value?.trial?.level ?? 1)
 const trialPlots = computed(() => field.value?.trial?.plots ?? [])
@@ -255,20 +241,6 @@ function openPlant() {
   if (s) ui.openSeedPicker(s.x, s.y)
 }
 
-function buildStation() {
-  const s = selected.value
-  if (!s) return
-  const res = game.buildStation(s.x, s.y)
-  if (!res.ok) ui.toast(res.reason ?? '建不了试验站', 'warn')
-}
-
-function upgradeStation() {
-  const s = selected.value
-  if (!s) return
-  const res = game.upgradeStation(s.x, s.y)
-  if (!res.ok) ui.toast(res.reason ?? '升级失败', 'warn')
-}
-
 function openCard() {
   if (plant.value) ui.openPlantCard(plant.value.id)
 }
@@ -276,10 +248,6 @@ function openCard() {
 function openSowMore() {
   const s = selected.value
   if (s) ui.openSeedPicker(s.x, s.y)
-}
-
-function openBreed() {
-  if (firstMature.value) ui.openBreed(firstMature.value.id)
 }
 
 function buildTrial() {
@@ -337,7 +305,7 @@ function askRemove() {
   if (!s || !plants.value.length) return
   ui.ask({
     title: `铲除本格 ${fieldCount.value} 株作物？`,
-    text: '整格铲除后不返还种子；如只想处理单株，可进「单株」查看。',
+    text: '整格铲除后不返还种子；只想处理单个单元，可进「详情」里操作。',
     confirmText: '铲除',
     danger: true,
     onConfirm: () => game.removePlant(s.x, s.y),
@@ -386,10 +354,9 @@ function colorHex(landType: number): string {
             <span>湿度 {{ field.moist.toFixed(2) }}</span>
           </div>
           <div v-if="plantBlock" class="blocked">{{ plantBlock }}</div>
-          <div v-else-if="stationBlock" class="blocked">{{ stationBlock }}</div>
           <div v-else-if="trialBlock" class="blocked">{{ trialBlock }}</div>
           <div v-else-if="labBlock" class="blocked">{{ labBlock }}</div>
-          <div v-else class="line3">种植作物，或建试验站 / 试验田 / 实验室（一格只能选一样）</div>
+          <div v-else class="line3">种植作物，或建试验田 / 实验室（一格只能选一样）</div>
         </div>
         <div class="btns">
           <button
@@ -403,20 +370,10 @@ function colorHex(landType: number): string {
             <span>种植</span>
           </button>
           <button
-            class="farm-btn"
-            type="button"
-            :disabled="!!stationBlock"
-            :title="stationBlock || '建试验站（产知识）'"
-            @click="buildStation"
-          >
-            <span>试验站</span>
-            <span class="price">¥{{ fmtAmount(STATION_BUILD_COST) }}</span>
-          </button>
-          <button
             class="farm-btn farm-btn--cream"
             type="button"
             :disabled="!!trialBlock"
-            :title="trialBlock || '建试验田（品比 / 单株选择 / 留种；需紧邻实验室）'"
+            :title="trialBlock || '建试验田（品系杂交 / 品比；需紧邻实验室）'"
             @click="buildTrial"
           >
             <span>试验田</span>
@@ -426,7 +383,7 @@ function colorHex(landType: number): string {
             class="farm-btn farm-btn--cream"
             type="button"
             :disabled="!!labBlock"
-            :title="labBlock || '建实验室（配液台 / 超净台 / 培养架；升级解锁加倍槽）'"
+            :title="labBlock || '建实验室（配液台 / 超净台 / 培养架 / 小田地；升级解锁加倍槽）'"
             @click="buildLab"
           >
             <span>实验室</span>
@@ -458,17 +415,18 @@ function colorHex(landType: number): string {
             <span class="dot-sep">·</span>
             <span>熟 {{ matureCount }}/{{ fieldCount }}</span>
             <span class="dot-sep">·</span>
-            <span>合计产 ¥{{ fmtRate(sumYieldPerSec) }}/秒</span>
+            <span>预计卖粮 ¥{{ fmtAmount(sumHarvestMoney) }}/季</span>
+            <template v-if="actionRetentionPct > 0">
+              <span class="dot-sep">·</span>
+              <span class="retention-mini">留种 {{ actionRetentionPct }}%（约 {{ actionRetainSeeds }} 粒{{ actionAutoSow ? ' · 自动播种' : '' }}）</span>
+            </template>
             <template v-if="actionLodgingPct > 0">
               <span class="dot-sep">·</span>
               <span class="lodging-mini">倒伏 {{ actionLodgingPct }}%</span>
             </template>
           </div>
           <div v-if="matureCount === fieldCount" class="line3">
-            <template v-if="allHarvested">全部成熟 · 已留过种（每株一次）</template>
-            <template v-else>
-              全部成熟 · 每单元当量 {{ fieldUnit }} 株 · 可查看单株 / 育种留种
-            </template>
+            已成熟 · 每单元当量 {{ fieldUnit }} 株 · 生长到成熟即可收割售卖
           </div>
           <div v-else-if="ffInfo.reason" class="blocked">{{ ffInfo.reason }}</div>
           <div v-else class="line3">
@@ -477,16 +435,7 @@ function colorHex(landType: number): string {
         </div>
         <div class="btns">
           <button class="farm-btn farm-btn--green" type="button" @click="openCard">
-            <span>单株</span>
-          </button>
-          <button
-            v-if="matureCount > 0"
-            class="farm-btn"
-            type="button"
-            title="自交 / 杂交 / 回交"
-            @click="openBreed"
-          >
-            <span>育种</span>
+            <span>详情</span>
           </button>
           <button
             v-if="fieldCount < FIELD_SLOTS"
@@ -523,15 +472,15 @@ function colorHex(landType: number): string {
           <div class="line2">
             <span>小区 {{ trialPlots.length }} 个（Lv{{ trialLevel + 1 }} → {{ trialPlotCount(trialLevel + 1) }} 个）</span>
             <span class="dot-sep">·</span>
-            <span>不产经费，只出数据与种子</span>
+            <span>不产经费，只出数据与留种材料</span>
             <span class="dot-sep">·</span>
             <span>相邻实验室 {{ adjacentLabs }} 座</span>
           </div>
           <div v-if="trialUpgradeInfo.reason" class="blocked">{{ trialUpgradeInfo.reason }}</div>
-          <div v-else class="line3">「详细查看」进近景拖拽育种；「小区」看散点/播种/单株留种</div>
+          <div v-else class="line3">「详细查看」拖拽品系到亲本框杂交；「小区」看各小区播种与留种</div>
         </div>
         <div class="btns">
-          <button class="farm-btn farm-btn--green" type="button" title="进入试验田近景：看每株位置、拖拽排位与拖入亲本框育种" @click="openTrialScene">
+          <button class="farm-btn farm-btn--green" type="button" title="进入试验田近景：选择品系小区拖入母本/父本框杂交" @click="openTrialScene">
             <span>详细查看</span>
           </button>
           <button class="farm-btn" type="button" @click="openTrial">
@@ -560,12 +509,12 @@ function colorHex(landType: number): string {
             <span class="purity is-near">培养架 {{ labInfo.lab.shelves.length }}/{{ labInfo.cap }}</span>
           </div>
           <div class="line2">
-            <span>设备：配液台 / 超净台 / 培养架{{ labInfo.lab.level >= 2 ? ' / 加倍槽' : '' }}</span>
+            <span>设备：配液台 / 超净台 / 培养架 / 小田地{{ labInfo.lab.level >= 2 ? ' / 加倍槽' : '' }}</span>
             <span class="dot-sep">·</span>
             <span>成苗 {{ labInfo.plantlets }} 皿可移栽</span>
           </div>
           <div v-if="labInfo.upReason" class="blocked">{{ labInfo.upReason }}</div>
-          <div v-else class="line3">进入室内做组培（自动 0.2× 慢放，可快进培养）</div>
+          <div v-else class="line3">进入室内做组培、在小田地挑选变异单株扩繁</div>
         </div>
         <div class="btns">
           <button class="farm-btn farm-btn--green" type="button" title="进入实验室室内：配液台 / 超净台 / 培养架 / 加倍槽" @click="openLab">
@@ -580,35 +529,6 @@ function colorHex(landType: number): string {
           >
             <span>升级</span>
             <span class="price">¥{{ fmtAmount(labInfo.upCost) }}</span>
-          </button>
-          <button class="farm-btn farm-btn--cream" type="button" @click="cancel">取消</button>
-        </div>
-      </template>
-
-      <!-- 试验站 -->
-      <template v-else-if="field.use === 'station'">
-        <div class="action-badge action-badge--gold"><AppIcon name="book" :size="26" /></div>
-        <div class="info">
-          <div class="line1">
-            <span class="tag tag-station">试验站 Lv{{ stationLevel }}</span>
-            <b class="coord">({{ field.x }}, {{ field.y }})</b>
-          </div>
-          <div class="line2">
-            <span>产出 知识 +{{ fmtRate(stationRate) }}/秒</span>
-          </div>
-          <div v-if="upgradeInfo.reason" class="blocked">{{ upgradeInfo.reason }}</div>
-          <div v-else class="line3">升级后知识产出翻倍（×2.8）</div>
-        </div>
-        <div class="btns">
-          <button
-            class="farm-btn"
-            type="button"
-            :disabled="upgradeInfo.disabled"
-            :title="upgradeInfo.reason"
-            @click="upgradeStation"
-          >
-            <span>升级</span>
-            <span class="price">¥{{ fmtAmount(upgradeInfo.cost) }}</span>
           </button>
           <button class="farm-btn farm-btn--cream" type="button" @click="cancel">取消</button>
         </div>

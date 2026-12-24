@@ -37,17 +37,20 @@ export interface FieldState {
   temp: number
   moist: number
   landType: number
-  use: 'empty' | 'crop' | 'station' | 'lab' | 'trial'
+  /** 空地 / 作物 / 实验室（产知识 + 组培）/ 试验田（试验站已并入实验室） */
+  use: 'empty' | 'crop' | 'lab' | 'trial'
   /** use==='crop' 时本格第一株 ID（兼容字段，取 plantIds 首个非空） */
   plantId?: string
   /** use==='crop' 时 4×4 共 16 个单元位：空位为 null（一粒种子一单元=1万株麦子，满格16万株≈一亩） */
   plantIds?: (string | null)[]
-  /** use==='station' 时试验站等级 */
-  stationLevel?: number
   /** use==='trial' 时试验田（小区/等级） */
   trial?: TrialState
   /** use==='lab' 时实验室（等级/培养架/设备设置；M4） */
   lab?: LabState
+  /** 普通农田留种率 0~1（缺省 0=全卖粮；成熟收割时按此比例留种、其余卖粮换钱） */
+  seedRetention?: number
+  /** 普通农田留种后是否自动播种（缺省 true：成熟收割后留种自动补回本格，续下一季） */
+  autoSow?: boolean
   /** 购地时间（Date.now），用于“啪”弹出动画；初始主岛为 0 */
   unlockedAt: number
 }
@@ -91,6 +94,8 @@ export interface GameState {
   centers: Center[]
   currentCenterId: string
   fastForwardTickets: number
+  /** 已累计普通农田成熟收获次数（普通农田成熟即自动收割；T1/统计用） */
+  harvestCount?: number
   gameTimeDays: number
   gameDaySeconds: number
   userSpeed: 1 | 2 | 4

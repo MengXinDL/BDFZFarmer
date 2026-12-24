@@ -7,6 +7,7 @@ import { plantFromLot, computePlantPhenotype } from '@/game/core/plants'
 import {
   buildTrial,
   plantInPlot,
+  plantInSmallField,
   selfPlantLot,
   crossPlantLots,
   backcrossPlantLots,
@@ -41,6 +42,13 @@ import {
   coefKeyFor,
   hasAdjacentLab,
   findSamplingLabs,
+  ensureSmallField,
+  tempProfile,
+  photoProfile,
+  photoLabel,
+  LAB_TEMP_MIN,
+  LAB_TEMP_MAX,
+  labKnowledgePerSec,
   type TransplantTarget,
 } from '@/game/core/lab'
 import type { SeedLot } from '@/game/core/types'
@@ -79,6 +87,23 @@ function fresh(seed = 7): GameState {
   addField(s, 3, 0)
   addField(s, 4, 0)
   return s
+}
+
+/** 在 (4,0) 实验室小田地种 1 株可育种单株（自动复用已留种/枯死床位） */
+function plantBed(s: GameState, lotId: string) {
+  const lab = s.fields['4,0']!.lab!
+  const sf = ensureSmallField(lab)
+  let idx = sf.beds.findIndex((id) => !id || s.plants[id]?.seedHarvested || s.plants[id]?.stage === 'dead')
+  if (idx < 0) {
+    lab.level = 4 as typeof lab.level
+    ensureSmallField(lab)
+    idx = lab.smallField!.beds.findIndex((id) => !id || s.plants[id]?.seedHarvested || s.plants[id]?.stage === 'dead')
+  }
+  if (idx < 0) throw new Error('small field full')
+  sf.beds[idx] = null
+  const r = plantInSmallField(s, 4, 0, idx, lotId)
+  if (!r.ok) throw new Error(r.reason)
+  return s.plants[r.plantId!]!
 }
 
 function grow(s: GameState, plantId: string, accum = 3) {
@@ -131,8 +156,53 @@ function makePlantlet(s: GameState, lx: number, ly: number, plantId: string, kin
   throw new Error('60 次接种都没成苗')
 }
 
+describe('M4 培养参数连续调节', () => {
+  it('温度 18~30℃ 连续：25℃ 最优，偏离越远越慢/成功率越低；偏热更易污染', () => {
+    expect(tempProfile(25).speed).toBe(1)
+    expect(tempProfile(24.5).speed).toBeGreaterThan(tempProfile(22).speed)
+    expect(tempProfile(22).speed).toBeGreaterThan(tempProfile(18).speed)
+    expect(tempProfile(26).speed).toBeLessThan(1)
+    expect(tempProfile(26).speed).toBeGreaterThan(tempProfile(30).speed)
+    expect(tempProfile(25).succ).toBeGreaterThan(tempProfile(22).succ)
+    expect(tempProfile(28).contamPerDay).toBeGreaterThan(0)
+    expect(tempProfile(22).contamPerDay).toBeGreaterThan(0)
+    expect(tempProfile(28).contamPerDay).toBeGreaterThan(tempProfile(22).contamPerDay)
+  })
+
+  it('光周期 0~24h 连续插值；暗培养利愈伤、光照利芽/根；标签跟随', () => {
+    expect(photoLabel(0)).toBe('暗培养')
+    expect(photoLabel(24)).toBe('全光照 24h')
+    expect(photoLabel(6)).toBe('6h 光')
+    const dark = photoProfile(0)
+    const mid = photoProfile(12)
+    const full = photoProfile(24)
+    expect(dark.succ.callus).toBeGreaterThan(mid.succ.callus)
+    expect(dark.succ.shoot).toBeLessThan(mid.succ.shoot)
+    expect(full.succ.shoot).toBeGreaterThan(mid.succ.shoot)
+    expect(photoProfile(6).succ.callus).toBeGreaterThan(photoProfile(12).succ.callus)
+    expect(photoProfile(18).succ.shoot).toBeGreaterThan(photoProfile(12).succ.shoot)
+    expect(full.contamPerDay).toBeGreaterThan(0)
+  })
+
+  it('setLabSettings 校验范围并保留 1 位小数', () => {
+    const s = fresh()
+    buildLab(s, 4, 0)
+    const ok = setLabSettings(s, 4, 0, { temp: 27.46, photoperiod: 13.26 })
+    expect(ok.ok).toBe(true)
+    expect(s.fields['4,0']!.lab!.settings.temp).toBe(27.5)
+    expect(s.fields['4,0']!.lab!.settings.photoperiod).toBe(13.3)
+    expect(setLabSettings(s, 4, 0, { temp: LAB_TEMP_MIN - 0.1 }).ok).toBe(false)
+    expect(setLabSettings(s, 4, 0, { temp: LAB_TEMP_MAX + 0.1 }).ok).toBe(false)
+    expect(setLabSettings(s, 4, 0, { photoperiod: -1 }).ok).toBe(false)
+    expect(setLabSettings(s, 4, 0, { photoperiod: 25 }).ok).toBe(false)
+    // 合法边界
+    expect(setLabSettings(s, 4, 0, { temp: LAB_TEMP_MIN, photoperiod: 0 }).ok).toBe(true)
+    expect(s.fields['4,0']!.lab!.settings.temp).toBe(18)
+  })
+})
+
 describe('M4 实验室建筑', () => {
-  it('占 1 格建实验室 ¥3万；Lv1→Lv2 加倍槽 ¥4万；Lv3 待 M5；Lv1 8 皿位、Lv2 12 皿位', () => {
+  it('占 1 格建实验室 ¥3万；Lv1→Lv2 加倍槽 ¥4万；Lv3 尚未开放；Lv1 8 皿位、Lv2 12 皿位', () => {
     const s = fresh()
     expect(buildLab(s, 9, 9).ok).toBe(false) // 未解锁
     expect(buildLab(s, 4, 0).ok).toBe(true)
@@ -141,6 +211,8 @@ describe('M4 实验室建筑', () => {
     expect(s.fields['4,0']!.lab!.level).toBe(1)
     expect(labShelfCapacity(1)).toBe(8)
     expect(labShelfCapacity(2)).toBe(12)
+    expect(labKnowledgePerSec(1)).toBeCloseTo(80 / 9, 6)
+    expect(labKnowledgePerSec(2)).toBeGreaterThan(labKnowledgePerSec(1))
 
     // 已占格不能再建
     expect(buildLab(s, 4, 0).ok).toBe(false)
@@ -156,7 +228,7 @@ describe('M4 实验室建筑', () => {
     // Lv3 在 M5 才开放
     const again = upgradeLab(s, 4, 0)
     expect(again.ok).toBe(false)
-    expect(again.reason).toContain('M5')
+    expect(again.reason).toContain('尚未开放')
   })
 
   it('试验田需紧邻（上下左右）1 座实验室；四邻多座实验室可挑', () => {
@@ -493,7 +565,7 @@ describe('M4 加倍槽（Lv2）→ DH / 异源多倍体', () => {
     expect(c.genotype).toEqual(src.genotype)
     expect(allelesAt(c.genotype, 'GL')).toEqual([1, 1])
 
-    const tr = transplantCulture(s, 4, 0, cid, { kind: 'cell', x: 2, y: 0, label: '' })
+    const tr = transplantCulture(s, 4, 0, cid, { kind: 'bed', x: 4, y: 0, bedIndex: 0, label: '' })
     expect(tr.ok).toBe(true)
     const child = s.plants[tr.plantId!]!
     expect(child.genotype).toEqual(src.genotype)
@@ -511,10 +583,8 @@ describe('M4 远缘杂交：野生一粒 × 山羊草 → 幼胚拯救 → 加�
     const goat = addLot(s, 'goatgrass', ['B'], 5)
     einkorn.genotype = makeGenotype(['A'], { SH: [0, 0] }) // 不落粒，方便留种
     goat.genotype = makeGenotype(['B'])
-    const r1 = plantFromLot(s, 1, 0, einkorn.id)
-    const r2 = plantFromLot(s, 2, 0, goat.id)
-    const mother = grow(s, r1.plantId!, 4)
-    const father = grow(s, r2.plantId!, 4)
+    const mother = grow(s, plantBed(s, einkorn.id).id, 4)
+    const father = grow(s, plantBed(s, goat.id).id, 4)
 
     // 无实验室空皿位/无实验室时：先看有实验室 → 跨物种杂交产生幼胚培养物
     const kBefore = s.knowledge
@@ -547,9 +617,7 @@ describe('M4 远缘杂交：野生一粒 × 山羊草 → 幼胚拯救 → 加�
         }
         let active = lab.shelves.find((x) => x.kind === 'embryo' && (x.stage === 'inoculated' || x.stage === 'shoot' || x.stage === 'root'))
         if (!active) {
-          const nm = plantFromLot(s, 1, 0, einkorn.id)
-          if (!nm.ok) throw new Error(nm.reason)
-          const m2 = grow(s, nm.plantId!, 4)
+          const m2 = grow(s, plantBed(s, einkorn.id).id, 4)
           const nc = crossPlantLots(s, m2.id, father.id)
           if (!nc.ok) throw new Error(nc.reason)
           active = lab.shelves.find((x) => x.id === nc.cultureId)!
@@ -614,9 +682,7 @@ describe('M4 远缘杂交：野生一粒 × 山羊草 → 幼胚拯救 → 加�
       const lot = s.lots[lotIdNext]!
       const fp = lot.fertilityProb ?? 1
       fps.push(fp)
-      const pr = plantFromLot(s, 2, 0, lotIdNext)
-      expect(pr.ok).toBe(true)
-      cur = s.plants[pr.plantId!]!
+      cur = plantBed(s, lotIdNext)
     }
     expect(fps).toEqual([0.5, 0.65, 0.8, 0.95, 1, 1])
   })
@@ -625,14 +691,18 @@ describe('M4 远缘杂交：野生一粒 × 山羊草 → 幼胚拯救 → 加�
     const s = fresh(11)
     const einkorn = addLot(s, 'wildEinkorn', ['A'], 5)
     const goat = addLot(s, 'goatgrass', ['B'], 5)
-    const m = grow(s, plantFromLot(s, 1, 0, einkorn.id).plantId!, 4)
-    const f = grow(s, plantFromLot(s, 2, 0, goat.id).plantId!, 4)
+    buildLab(s, 4, 0)
+    const lab = s.fields['4,0']!.lab!
+    const m = grow(s, plantBed(s, einkorn.id).id, 4)
+    const f = grow(s, plantBed(s, goat.id).id, 4)
+    // 暂时移走实验室
+    const savedLabField = s.fields['4,0']!
+    delete s.fields['4,0']
     const noLab = crossPlantLots(s, m.id, f.id)
     expect(noLab.ok).toBe(false)
     expect(noLab.reason).toContain('实验室')
+    s.fields['4,0'] = savedLabField
     // 建了实验室但没空位
-    buildLab(s, 4, 0)
-    const lab = s.fields['4,0']!.lab!
     lab.shelves = Array.from({ length: 8 }, (_, i) => ({ id: `x${i}` })) as never
     const full = crossPlantLots(s, m.id, f.id)
     expect(full.ok).toBe(false)
@@ -644,8 +714,8 @@ describe('M4 远缘杂交：野生一粒 × 山羊草 → 幼胚拯救 → 加�
     buildLab(s, 4, 0)
     const a = addLot(s, 'wildEinkorn', ['A'], 5)
     const b = addLot(s, 'goatgrass', ['B'], 5)
-    const m = grow(s, plantFromLot(s, 1, 0, a.id).plantId!, 4)
-    const f = grow(s, plantFromLot(s, 2, 0, b.id).plantId!, 4)
+    const m = grow(s, plantBed(s, a.id).id, 4)
+    const f = grow(s, plantBed(s, b.id).id, 4)
     const r = backcrossPlantLots(s, m.id, f.id)
     expect(r.ok).toBe(false)
     expect(r.reason).toContain('回交需要同物种')

@@ -22,7 +22,7 @@ import { rngFor } from './rng'
 import { fastForwardCost } from './time'
 import { cellKey, neighbors4 } from './state'
 import { plantFromLot } from './plants'
-import { plantInPlot } from './breed'
+import { plantInPlot, plantInSmallField } from './breed'
 import type { FieldState, GameState } from './state'
 import type {
   Culture,
@@ -36,17 +36,39 @@ import type {
   MediumRecipe,
   PlantState,
   SeedLot,
+  SmallFieldState,
   TransgeneEvent,
 } from './types'
 
 // ---------- 数值常量 ----------
 
-/** 建实验室 Lv1（1 格浮岛） */
+const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v))
+
+/** 建实验室 Lv1（1 格浮岛；同时承担原「试验站」的知识产出） */
 export const LAB_BUILD_COST = 30000
-/** 实验室等级上限（Lv1~Lv4；Lv3/4 设备在 M5 开放） */
+/** 实验室等级上限（Lv1~Lv4；更高等级设备待开放） */
 export const LAB_MAX_LEVEL = 4
-/** 当前里程碑（M4）最高可升等级：Lv2 = 秋水仙素加倍槽 */
+/** 实验室小田地基础床位数（随实验室等级扩展：Lv1 4 床，每级 +2，最多 10 床） */
+export const SMALL_FIELD_BASE_BEDS = 4
+export function smallFieldCapacity(level: number): number {
+  return SMALL_FIELD_BASE_BEDS + (Math.max(1, Math.min(LAB_MAX_LEVEL, level)) - 1) * 2
+}
+/** 取（必要时初始化）实验室小田地，保证床位数量与等级匹配 */
+export function ensureSmallField(lab: LabState): SmallFieldState {
+  const cap = smallFieldCapacity(lab.level)
+  if (!lab.smallField) lab.smallField = { beds: [] }
+  const beds = lab.smallField.beds
+  while (beds.length < cap) beds.push(null)
+  if (beds.length > cap) beds.length = cap
+  return lab.smallField
+}
+/** 当前最高可升等级：Lv2 = 秋水仙素加倍槽 */
 export const LAB_LEVEL_CAP = 2
+
+/** 实验室每秒知识产出（原试验站公式并入实验室）：Lv1 ≈ 8.89/s，Lv2 ×2.8 */
+export function labKnowledgePerSec(level: number): number {
+  return (80 / 9) * Math.pow(2.8, Math.max(1, Math.floor(level)) - 1)
+}
 
 /** 实验室升级费用：Lv1→2 ¥4万，Lv2→3 ¥8万，Lv3→4 ¥16万 */
 export function labUpgradeCost(level: number): number {
@@ -209,36 +231,84 @@ export interface LabTempProfile {
   contamPerDay: number
 }
 
-/** 培养温度三档（25℃ 最适） */
-export const LAB_TEMPS: LabTempProfile[] = [
-  { temp: 22, speed: 0.85, succ: -0.02, contamPerDay: 0.001 },
-  { temp: 25, speed: 1, succ: 0.04, contamPerDay: 0 },
-  { temp: 28, speed: 0.95, succ: -0.01, contamPerDay: 0.006 },
-]
+/** 培养温度连续可调范围（℃） */
+export const LAB_TEMP_MIN = 18
+export const LAB_TEMP_MAX = 30
+/** 最适培养温度（℃） */
+export const LAB_TEMP_OPT = 25
+
+/**
+ * 温度 → 速度/成功率/污染修正（连续函数，25℃ 最适）：
+ * - 低于 25℃ 每低 1℃ 慢 5%；高于 25℃ 每高 1℃ 慢 1.67%（更易污染）
+ * - 偏离 25℃ 越远成功率越低；偏热污染上升更快
+ */
+export function tempProfile(temp: number): LabTempProfile {
+  const t = clamp(Number.isFinite(temp) ? temp : LAB_TEMP_OPT, LAB_TEMP_MIN, LAB_TEMP_MAX)
+  const d = t - LAB_TEMP_OPT
+  const speed = d < 0 ? clamp(1 + d * 0.05, 0.5, 1) : clamp(1 - d * 0.0167, 0.5, 1)
+  const succ = clamp(0.04 - Math.abs(d) * 0.02, -0.12, 0.04)
+  const contamPerDay = d > 0 ? d * 0.002 : -d * 0.000333
+  const r4 = (v: number) => Math.round(v * 10000) / 10000
+  return { temp: r4(t), speed: r4(speed), succ: r4(succ), contamPerDay: r4(contamPerDay) }
+}
 
 export interface PhotoProfile {
-  hours: 0 | 12 | 24
+  hours: number
   label: string
   succ: { callus: number; shoot: number; root: number }
   /** 每日额外污染风险 */
   contamPerDay: number
 }
 
-/** 光周期三档：暗培养利愈伤、光照利分化生根 */
-export const PHOTOPERIODS: PhotoProfile[] = [
-  { hours: 0, label: '暗培养', succ: { callus: 0.08, shoot: -0.05, root: -0.02 }, contamPerDay: 0 },
-  { hours: 12, label: '12h 光', succ: { callus: 0.02, shoot: 0.02, root: 0.02 }, contamPerDay: 0 },
-  { hours: 24, label: '24h 光', succ: { callus: -0.04, shoot: 0.06, root: 0.04 }, contamPerDay: 0.004 },
+/** 光周期连续可调范围（小时/日） */
+export const LAB_PHOTO_MIN = 0
+export const LAB_PHOTO_MAX = 24
+
+/** 光周期连续插值节点：暗培养利愈伤、光照利芽/根 */
+const PHOTO_KNOTS: ReadonlyArray<{
+  hours: number
+  callus: number
+  shoot: number
+  root: number
+  contamPerDay: number
+}> = [
+  { hours: 0, callus: 0.08, shoot: -0.05, root: -0.02, contamPerDay: 0 },
+  { hours: 12, callus: 0.02, shoot: 0.02, root: 0.02, contamPerDay: 0 },
+  { hours: 24, callus: -0.04, shoot: 0.06, root: 0.04, contamPerDay: 0.004 },
 ]
 
-const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
-
-export function tempProfile(temp: number): LabTempProfile {
-  return LAB_TEMPS.find((t) => t.temp === temp) ?? LAB_TEMPS[1]!
+export function photoLabel(hours: number): string {
+  const h = clamp(Number.isFinite(hours) ? hours : 12, LAB_PHOTO_MIN, LAB_PHOTO_MAX)
+  if (h <= 0) return '暗培养'
+  if (h >= 24) return '全光照 24h'
+  return `${Math.round(h * 10) / 10}h 光`
 }
 
+/** 光周期（0~24h 连续）→ 各阶段成功率修正与污染附加 */
 export function photoProfile(hours: number): PhotoProfile {
-  return PHOTOPERIODS.find((p) => p.hours === hours) ?? PHOTOPERIODS[1]!
+  const h = clamp(Number.isFinite(hours) ? hours : 12, LAB_PHOTO_MIN, LAB_PHOTO_MAX)
+  let a = PHOTO_KNOTS[0]!
+  let b = PHOTO_KNOTS[PHOTO_KNOTS.length - 1]!
+  for (let i = 0; i < PHOTO_KNOTS.length - 1; i++) {
+    if (h >= PHOTO_KNOTS[i]!.hours && h <= PHOTO_KNOTS[i + 1]!.hours) {
+      a = PHOTO_KNOTS[i]!
+      b = PHOTO_KNOTS[i + 1]!
+      break
+    }
+  }
+  const span = b.hours - a.hours || 1
+  const t = (h - a.hours) / span
+  const lerp = (x: number, y: number) => Math.round((x + (y - x) * t) * 10000) / 10000
+  return {
+    hours: Math.round(h * 100) / 100,
+    label: photoLabel(h),
+    succ: {
+      callus: lerp(a.callus, b.callus),
+      shoot: lerp(a.shoot, b.shoot),
+      root: lerp(a.root, b.root),
+    },
+    contamPerDay: lerp(a.contamPerDay, b.contamPerDay),
+  }
 }
 
 /** 当前阶段 → 下一阶段的转换系数键（'root' 阶段完成自动成苗，返回 null） */
@@ -370,6 +440,7 @@ export function newLabState(): LabState {
   return {
     level: 1,
     shelves: [],
+    smallField: { beds: Array(SMALL_FIELD_BASE_BEDS).fill(null) },
     settings: { temp: 25, photoperiod: 12 },
     recipe: 'callus',
     log: [],
@@ -418,10 +489,7 @@ export function upgradeLab(state: GameState, x: number, y: number): LabBuildResu
   const lab = field.lab
   const level = lab.level
   if (level >= LAB_LEVEL_CAP) {
-    return {
-      ok: false,
-      reason: `Lv${level + 1} 设备（诱变台 / 检测 / 转化 / 融合）将在后续里程碑 M5 开放`,
-    }
+    return { ok: false, reason: '更高等级的实验室设备尚未开放' }
   }
   const cost = labUpgradeCost(level)
   if (Math.floor(state.money) < cost) {
@@ -429,6 +497,7 @@ export function upgradeLab(state: GameState, x: number, y: number): LabBuildResu
   }
   state.money -= cost
   lab.level = (level + 1) as LabState['level']
+  ensureSmallField(lab)
   addLabLog(lab, state.gameTimeDays, `实验室升级到 Lv${lab.level} · 秋水仙素加倍槽启用`, 'success')
   return { ok: true, cost }
 }
@@ -868,7 +937,7 @@ export function setLabRecipe(state: GameState, x: number, y: number, recipe: Med
   lab.recipe = recipe
   const stats = ensureLabStats(lab)
   stats.media += 1
-  addLabLog(lab, state.gameTimeDays, `配液台配制培养基：${RECIPES[recipe].name}（缓 2,4-D ${RECIPES[recipe].auxin} / 6-BA ${RECIPES[recipe].cytokinin}）`, 'info')
+  addLabLog(lab, state.gameTimeDays, `配液台配制培养基：${RECIPES[recipe].name}`, 'info')
   return { ok: true }
 }
 
@@ -882,12 +951,20 @@ export function setLabSettings(
   if (!field || field.use !== 'lab' || !field.lab) return { ok: false, reason: '这里没有实验室' }
   const lab = field.lab
   if (patch.temp !== undefined) {
-    if (!LAB_TEMPS.some((t) => t.temp === patch.temp)) return { ok: false, reason: '温度档位只有 22 / 25 / 28℃' }
-    lab.settings.temp = patch.temp
+    if (!Number.isFinite(patch.temp) || patch.temp < LAB_TEMP_MIN || patch.temp > LAB_TEMP_MAX) {
+      return { ok: false, reason: `温度需在 ${LAB_TEMP_MIN}~${LAB_TEMP_MAX}℃ 之间` }
+    }
+    lab.settings.temp = Math.round(patch.temp * 10) / 10
   }
   if (patch.photoperiod !== undefined) {
-    if (!PHOTOPERIODS.some((p) => p.hours === patch.photoperiod)) return { ok: false, reason: '光周期档位只有 暗 / 12h / 24h' }
-    lab.settings.photoperiod = patch.photoperiod
+    if (
+      !Number.isFinite(patch.photoperiod) ||
+      patch.photoperiod < LAB_PHOTO_MIN ||
+      patch.photoperiod > LAB_PHOTO_MAX
+    ) {
+      return { ok: false, reason: `光周期需在 ${LAB_PHOTO_MIN}~${LAB_PHOTO_MAX} 小时之间` }
+    }
+    lab.settings.photoperiod = Math.round(patch.photoperiod * 10) / 10
   }
   return { ok: true }
 }
@@ -1076,10 +1153,11 @@ export function colchicineCulture(
 // ---------- 移栽 ----------
 
 export interface TransplantTarget {
-  kind: 'cell' | 'plot'
+  kind: 'cell' | 'plot' | 'bed'
   x: number
   y: number
   plotIndex?: number
+  bedIndex?: number
   label: string
 }
 
@@ -1088,9 +1166,26 @@ function plotLabelOf(index: number): string {
   return `${row}${(index % 4) + 1}`
 }
 
-/** 列出可移栽目标：空地/普通农田空单元/试验田空小区 */
-export function transplantTargets(state: Pick<GameState, 'fields'>): TransplantTarget[] {
+/** 列出可移栽目标：空地/普通农田空单元/试验田空小区/本实验室小田地空床位 */
+export function transplantTargets(state: Pick<GameState, 'fields'>, labX?: number, labY?: number): TransplantTarget[] {
   const out: TransplantTarget[] = []
+  if (labX !== undefined && labY !== undefined) {
+    const lf = state.fields[cellKey(labX, labY)]
+    if (lf && lf.use === 'lab' && lf.lab) {
+      const sf = ensureSmallField(lf.lab)
+      sf.beds.forEach((id, i) => {
+        if (!id) {
+          out.push({
+            kind: 'bed',
+            x: labX,
+            y: labY,
+            bedIndex: i,
+            label: `(${labX},${labY}) 实验室小田地 · 床位 ${i + 1}（单株培养）`,
+          })
+        }
+      })
+    }
+  }
   const fields = Object.values(state.fields)
     .filter((f) => f.unlocked)
     .sort((a, b) => a.y - b.y || a.x - b.x)
@@ -1110,7 +1205,7 @@ export function transplantTargets(state: Pick<GameState, 'fields'>): TransplantT
             x: f.x,
             y: f.y,
             plotIndex: p.index,
-            label: `(${f.x},${f.y}) 试验田 ${plotLabelOf(p.index)} 小区（1/3 株）`,
+            label: `(${f.x},${f.y}) 试验田 ${plotLabelOf(p.index)} 小区（品系小区）`,
           })
         }
       }
@@ -1156,6 +1251,12 @@ export function transplantCulture(
     if (tf.use === 'crop' && slots.length >= 16 && slots.every(Boolean)) {
       return { ok: false, reason: '这块普通农田 16 个单元已满（可先间苗）' }
     }
+  } else if (target.kind === 'bed') {
+    if (tf.use !== 'lab' || !tf.lab) return { ok: false, reason: '目标必须是实验室小田地' }
+    const sf = ensureSmallField(tf.lab)
+    const bi = target.bedIndex ?? -1
+    if (bi < 0 || bi >= sf.beds.length) return { ok: false, reason: '没有这个床位' }
+    if (sf.beds[bi]) return { ok: false, reason: '这个床位已经有植株了' }
   } else {
     if (tf.use !== 'trial' || !tf.trial) return { ok: false, reason: '目标必须是试验田' }
     const plot = tf.trial.plots.find((p) => p.index === target.plotIndex)
@@ -1200,8 +1301,15 @@ export function transplantCulture(
       return { ok: false, reason: res.reason ?? '移栽失败' }
     }
     plantId = res.plantId
+  } else if (target.kind === 'bed') {
+    const res = plantInSmallField(state, target.x, target.y, target.bedIndex!, lotId)
+    if (!res.ok) {
+      delete state.lots[lotId]
+      return { ok: false, reason: res.reason ?? '移栽失败' }
+    }
+    plantId = res.plantId
   } else {
-    // 批次只有 1 粒 → 小区只播 1 株（空小区，plantInPlot 取 min(3, count)=1）
+    // 批次只有 1 粒 → 小区播 1 个品系
     const res = plantInPlot(state, target.x, target.y, target.plotIndex!, lotId)
     if (!res.ok) {
       delete state.lots[lotId]

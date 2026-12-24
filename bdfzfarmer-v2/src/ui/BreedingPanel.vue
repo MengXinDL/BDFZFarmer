@@ -41,12 +41,8 @@ interface HubTrialRow {
 }
 const hubPlants = computed<HubPlantRow[]>(() => {
   const rows: HubPlantRow[] = []
-  for (const f of game.ownedFields) {
-    if (f.use !== 'crop') continue
-    for (const id of fieldPlantIds(f)) {
-      const p = game.plants[id]
-      if (!p) continue
-      const sp = getSpecies(p.speciesId)
+  const pushRow = (p: PlantState, pos: string) => {
+    const sp = getSpecies(p.speciesId)
     let blocked = ''
     if (p.stage !== 'mature' || p.growth < 1) {
       blocked = `未成熟（${Math.floor(p.growth * 100)}%）`
@@ -55,13 +51,33 @@ const hubPlants = computed<HubPlantRow[]>(() => {
     } else if (!p.phenotype || p.phenotype.fertilityProb <= 0) {
       blocked = '不育，不能作母本'
     }
-      rows.push({
-        id: p.id,
-        name: `${sp.name} #${p.id}`,
-        sub: `(${f.x},${f.y}) 单元位${(p.slotInField ?? 0) + 1} · 纯度 ${p.purity}% · 第 ${p.generation} 代 · ${
-          p.stage === 'mature' ? '成熟' : '生长期'
-        } · 株高 ${p.phenotype ? Math.round(p.phenotype.height) : '—'}cm`,
-        blocked,
+    rows.push({
+      id: p.id,
+      name: `${sp.name} #${p.id}`,
+      sub: `${pos} · 纯度 ${p.purity}% · 第 ${p.generation} 代 · ${
+        p.stage === 'mature' ? '成熟' : '生长期'
+      } · 株高 ${p.phenotype ? Math.round(p.phenotype.height) : '—'}cm`,
+      blocked,
+    })
+  }
+  for (const f of game.ownedFields) {
+    if (f.use === 'crop') {
+      for (const id of fieldPlantIds(f)) {
+        const p = game.plants[id]
+        if (p) pushRow(p, `(${f.x},${f.y}) 单元位${(p.slotInField ?? 0) + 1}`)
+      }
+    } else if (f.use === 'trial' && f.trial) {
+      for (const plot of f.trial.plots) {
+        for (const id of plot.plantIds) {
+          const p = game.plants[id]
+          if (p) pushRow(p, `试验田 (${f.x},${f.y}) 小区 ${plot.index + 1}（约 1 万株群体）`)
+        }
+      }
+    } else if (f.use === 'lab' && f.lab) {
+      const beds = f.lab.smallField?.beds ?? []
+      beds.forEach((id, i) => {
+        const p = id ? game.plants[id] : undefined
+        if (p) pushRow(p, `实验室小田地 (${f.x},${f.y}) 床位 ${i + 1}`)
       })
     }
   }
@@ -144,6 +160,7 @@ const candidates = computed<Candidate[]>(() => {
   const out: Candidate[] = []
   for (const p of Object.values(game.plants)) {
     if (p.id === m.id) continue
+    if (!p.inTrial && !p.inLabBed) continue
     if (p.stage !== 'mature' || p.growth < 1) continue
     const sp = getSpecies(p.speciesId)
     let blocked = ''
@@ -156,7 +173,7 @@ const candidates = computed<Candidate[]>(() => {
       plant: p,
       name: `${sp.name} #${p.id}`,
       sub: `纯度 ${p.purity}% · 第 ${p.generation} 代 · 株高 ${p.phenotype.height.toFixed(0)}cm${
-        p.inTrial ? ' · 试验田' : ''
+        p.inTrial ? ' · 试验田小区' : p.inLabBed ? ' · 实验室小田地' : ''
       }`,
       blocked,
     })
@@ -234,13 +251,13 @@ function pickFather(p: PlantState) {
             >
               <span class="cand-main">
                 <b>试验田 Lv{{ t.level }} · ({{ t.x }}, {{ t.y }})</b>
-                <em>已播小区 {{ t.planted }}/{{ t.total }} · 品比散点 / 单株留种</em>
+                <em>已播小区 {{ t.planted }}/{{ t.total }} · 品比散点 / 留种</em>
               </span>
               <span class="cand-go">打开</span>
             </button>
           </div>
           <p v-else class="empty">
-            还没有试验田——选一块空地建「试验田」（¥{{ fmtAmount(TRIAL_BUILD_COST) }}），在小区里做品比与单株选择。
+            还没有试验田——选一块空地建「试验田」（¥{{ fmtAmount(TRIAL_BUILD_COST) }}），在小区里做品比与品系杂交。
           </p>
         </div>
         <p class="hub-tip">也可以直接点地图上的成熟作物 →「育种」，或点试验田 →「试验田」。</p>
@@ -267,7 +284,9 @@ function pickFather(p: PlantState) {
               · 轮回背景 {{ Math.round(mother.backgroundRecovery * 100) }}%
             </template>
           </div>
-          <div v-if="mother.inTrial" class="m-line2">来自试验田小区</div>
+          <div v-if="mother.inTrial || mother.inLabBed" class="m-line2">
+            {{ mother.inTrial ? '来自试验田小区（品系群体）' : `来自实验室小田地 床位 ${(mother.labBed ?? 0) + 1}` }}
+          </div>
         </div>
       </div>
 

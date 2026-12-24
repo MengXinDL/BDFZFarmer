@@ -15,8 +15,11 @@ import { getSpecies } from '@/game/config/species'
 import {
   RECIPES,
   RECIPE_IDS,
-  LAB_TEMPS,
-  PHOTOPERIODS,
+  LAB_TEMP_MIN,
+  LAB_TEMP_MAX,
+  LAB_PHOTO_MIN,
+  LAB_PHOTO_MAX,
+  photoLabel,
   STAGE_LABEL,
   KIND_LABEL,
   KIND_SHORT,
@@ -25,6 +28,9 @@ import {
   COLCHICINE_KNOWLEDGE_COST,
   COLCHICINE_MONEY_COST,
   labShelfCapacity,
+  labUpgradeCost,
+  ensureSmallField,
+  smallFieldCapacity,
   sanitizeOutcome,
   colchicineOutcome,
   stageSuccessChance,
@@ -50,6 +56,51 @@ const field = computed(() => (cell.value ? game.fields[cellKey(cell.value.x, cel
 const lab = computed(() => (field.value?.use === 'lab' ? field.value.lab : undefined))
 const capacity = computed(() => (lab.value ? labShelfCapacity(lab.value.level) : 0))
 const station = computed<LabStationKey | null>(() => ui.labStation)
+const smallCap = computed(() => (lab.value ? smallFieldCapacity(lab.value.level) : 0))
+const smallBeds = computed<Array<string | null>>(() => {
+  const l = lab.value
+  if (!l) return []
+  return ensureSmallField(l).beds.slice()
+})
+const smallUsed = computed(() => smallBeds.value.filter(Boolean).length)
+const smallVariants = computed(() => smallBeds.value.filter((id) => (id ? isVariantPlant(game.plants[id]) : false)).length)
+function isVariantPlant(p: PlantState | undefined): boolean {
+  if (!p) return false
+  const ind = p.individual
+  if (!ind) return false
+  const pg = ind.polygenes
+  const dev =
+    Math.abs(pg.yield) +
+    Math.abs(pg.seedYield) +
+    Math.abs(pg.height) +
+    Math.abs(ind.heightBias - 1) +
+    Math.abs(ind.vigor - 1)
+  return dev >= 0.22
+}
+function bedPlant(i: number): PlantState | undefined {
+  const id = smallBeds.value[i - 1]
+  return id ? game.plants[id] : undefined
+}
+function plantPos(p: PlantState): string {
+  if (p.inLabBed) return `实验室小田地 床位 ${(p.labBed ?? 0) + 1}`
+  if (p.inTrial) return `试验田(${p.x},${p.y}) ${plotTag(p.plotIndex ?? 0)}`
+  return `(${p.x},${p.y}) 单元 ${(p.slotInField ?? 0) + 1}`
+}
+function pickBed(bedIndex: number) {
+  if (!cell.value) return
+  ui.closeLabStation()
+  ui.openBedPicker(cell.value.x, cell.value.y, bedIndex)
+}
+function harvestBed(p: PlantState) {
+  const res = game.selfHarvest(p.id)
+  if (!res.ok) ui.toast(res.reason ?? '留种失败', 'warn')
+}
+function openBedPlantCard(p: PlantState) {
+  const c = cell.value
+  if (!c) return
+  ui.openPlantCard(p.id)
+  ui.closeLabStation()
+}
 const culture = computed<Culture | undefined>(() =>
   ui.labCultureId ? lab.value?.shelves.find((c) => c.id === ui.labCultureId) : undefined,
 )
@@ -63,6 +114,8 @@ const panelTitle = computed(() => {
       return '超净工作台 · 取材接种'
     case 'shelf':
       return '培养架'
+    case 'field':
+      return '实验室小田地'
     case 'colchicine':
       return '秋水仙素加倍槽'
     default:
@@ -136,9 +189,7 @@ const sourceRows = computed<SourceRow[]>(() => {
   for (const p of Object.values(game.plants)) {
     if (p.stage === 'dead' || p.stage === 'shattered') continue
     const sp = getSpecies(p.speciesId)
-    const pos = p.inTrial
-      ? `试验田(${p.x},${p.y}) ${plotTag(p.plotIndex ?? 0)}`
-      : `(${p.x},${p.y}) 单元${(p.slotInField ?? 0) + 1}`
+    const pos = plantPos(p)
     rows.push({
       p,
       name: `${sp.name} #${p.id}`,
@@ -221,8 +272,20 @@ function stageTone(c: Culture): string {
 function setTemp(t: number) {
   if (cell.value) game.setLabSettings(cell.value.x, cell.value.y, { temp: t })
 }
-function setPhoto(p: 0 | 12 | 24) {
+function setPhoto(p: number) {
   if (cell.value) game.setLabSettings(cell.value.x, cell.value.y, { photoperiod: p })
+}
+function onTempInput(e: Event) {
+  setTemp(Number((e.target as HTMLInputElement).value))
+}
+function onPhotoInput(e: Event) {
+  setPhoto(Number((e.target as HTMLInputElement).value))
+}
+function onConcInput(e: Event) {
+  conc.value = Number((e.target as HTMLInputElement).value)
+}
+function onHoursInput(e: Event) {
+  hours.value = Number((e.target as HTMLInputElement).value)
 }
 
 function isActiveStage(c: Culture): boolean {
@@ -292,7 +355,7 @@ function askDiscard() {
 // 移栽目标
 const pickingTarget = ref(false)
 const targets = computed<TransplantTarget[]>(() =>
-  ui.labCultureId ? transplantTargets(game.$state) : [],
+  ui.labCultureId && cell.value ? transplantTargets(game.$state, cell.value.x, cell.value.y) : [],
 )
 watch(
   () => ui.labCultureId,
@@ -315,8 +378,6 @@ function doTransplant(t: TransplantTarget) {
 const colchTargetId = ref<string | null>(null)
 const conc = ref(0.15)
 const hours = ref(18)
-const CONCS = [0.05, 0.1, 0.15, 0.2]
-const HOURS = [12, 18, 24]
 
 const doubleables = computed<Culture[]>(() =>
   (lab.value?.shelves ?? []).filter((c) => canDoubleCulture(c)),
@@ -374,7 +435,7 @@ const pct = (v: number) => `${Math.round(v * 100)}%`
         <!-- ============ 配液台 ============ -->
         <template v-if="station === 'media' && !culture">
           <p class="sp-note">
-            选一种基础培养基 MS 的激素配方。接种时按当前配方扣耗材（每皿）；不同阶段用对型配方成功率更高——愈伤→芽→生根可在培养物详情里「转接培养基」（¥{{ RECIPE_SWITCH_COST }}/次）。
+            接种时按当前配方扣耗材；不同阶段用对型配方成功率更高，可在培养物详情里「转接培养基」（¥{{ RECIPE_SWITCH_COST }}/次）。
           </p>
           <div v-for="rid in RECIPE_IDS" :key="rid" class="recipe-card" :class="{ active: lab.recipe === rid }">
             <div class="rc-top">
@@ -431,11 +492,10 @@ const pct = (v: number) => `${Math.round(v * 100)}%`
           </div>
           <p class="sp-note">
             <template v-if="sampleKind === 'anther'">
-              取孕穗—抽穗期的花药（生长期 50%~99%，已成熟则错过）：花药离体成单倍体苗 n（每组单拷贝、不育），在 Lv2 加倍槽加倍后成为
-              100% 纯合的 DH 纯系。
+              取生长期的花药（已成熟会错过）：培养成单倍体苗，不育；在 Lv2 加倍槽加倍后成为纯合 DH 纯系。
             </template>
             <template v-else>
-              取茎尖/侧芽：苗期、生长期或成熟株均可（生长 ≥10%）；成苗后是与来源株核基因型完全一致的无性系苗（个体微效重新抽样）。
+              取茎尖/侧芽：苗期、生长期或成熟株均可；成苗后是与来源株一致的无性系苗。
             </template>
           </p>
 
@@ -457,7 +517,7 @@ const pct = (v: number) => `${Math.round(v * 100)}%`
               </span>
               <span class="src-tag" :class="r.block ? 'bad' : 'ok'">{{ r.block ? r.block : '适采' }}</span>
             </button>
-            <p v-if="!sourceRows.length" class="empty-line">田里还没有植株——先去浮岛种一株。</p>
+            <p v-if="!sourceRows.length" class="empty-line">田里还没有植株——先去浮岛种上作物。</p>
           </div>
 
           <h5 class="sp-h">② 消毒（75% 酒精 → 2% 次氯酸钠 → 无菌水洗）</h5>
@@ -480,7 +540,7 @@ const pct = (v: number) => `${Math.round(v * 100)}%`
             <b :class="{ warn: sanitize.contamination > 0.15 }">污染风险 {{ pct(sanitize.contamination) }}</b>
             ·
             <b :class="{ warn: sanitize.death > 0.15 }">外植体死亡 {{ pct(sanitize.death) }}</b>
-            <small>（太短→污染↑；太长→死亡↑；最佳 ~25–35s 与 6–10min）</small>
+            <small>（时间太短易污染，太长伤外植体）</small>
           </p>
 
           <h5 class="sp-h">③ 培养基与接种</h5>
@@ -488,7 +548,7 @@ const pct = (v: number) => `${Math.round(v * 100)}%`
             <div><em>培养基</em><b>{{ benchRecipe.name }}（¥{{ benchRecipe.cost }}/皿）</b></div>
             <div><em>消耗</em><b>知识 {{ INOCULATE_KNOWLEDGE_COST }} · 经费 ¥{{ fmtAmount(benchRecipe.cost) }}</b></div>
             <div><em>皿位</em><b>{{ lab.shelves.length }}/{{ capacity }}（占 1 格）</b></div>
-            <div><em>当前温度 / 光照</em><b>{{ lab.settings.temp }}℃ · {{ lab.settings.photoperiod === 0 ? '暗培养' : lab.settings.photoperiod + 'h 光' }}</b></div>
+            <div><em>当前温度 / 光照</em><b>{{ lab.settings.temp.toFixed(1) }}℃ · {{ photoLabel(lab.settings.photoperiod) }}</b></div>
           </div>
           <div v-if="benchReason" class="sp-block">{{ benchReason }}</div>
           <div v-if="busy" class="sp-progress" aria-label="消毒接种中"><i></i></div>
@@ -504,33 +564,35 @@ const pct = (v: number) => `${Math.round(v * 100)}%`
           <div class="env-row">
             <div class="env-group">
               <span class="env-label">温度</span>
-              <button
-                v-for="t in LAB_TEMPS"
-                :key="t.temp"
-                class="mini-pill"
-                :class="{ active: lab.settings.temp === t.temp }"
-                type="button"
-                @click="setTemp(t.temp)"
-              >
-                {{ t.temp }}℃{{ t.temp === 25 ? ' 最适' : '' }}
-              </button>
+              <input
+                class="env-range"
+                type="range"
+                aria-label="培养温度"
+                :min="LAB_TEMP_MIN"
+                :max="LAB_TEMP_MAX"
+                step="0.5"
+                :value="lab.settings.temp"
+                @input="onTempInput"
+              />
+              <b class="env-val">{{ lab.settings.temp.toFixed(1) }}℃</b>
             </div>
             <div class="env-group">
               <span class="env-label">光周期</span>
-              <button
-                v-for="p in PHOTOPERIODS"
-                :key="p.hours"
-                class="mini-pill"
-                :class="{ active: lab.settings.photoperiod === p.hours }"
-                type="button"
-                @click="setPhoto(p.hours)"
-              >
-                {{ p.label }}
-              </button>
+              <input
+                class="env-range"
+                type="range"
+                aria-label="光周期"
+                :min="LAB_PHOTO_MIN"
+                :max="LAB_PHOTO_MAX"
+                step="1"
+                :value="lab.settings.photoperiod"
+                @input="onPhotoInput"
+              />
+              <b class="env-val">{{ photoLabel(lab.settings.photoperiod) }}</b>
             </div>
           </div>
           <p class="sp-note">
-            25℃ 最适、22℃ 慢一点、28℃ 更易污染；暗培养利愈伤、光照利芽/根。皿位 {{ lab.shelves.length }}/{{ capacity }}——培养随游戏日推进（实验室内 0.2× 慢放），可点皿位快进。
+            拖动滑条随时调温光；点皿位查看培养物，可快进、转接或移栽。皿位 {{ lab.shelves.length }}/{{ capacity }}。
           </p>
 
           <div class="shelf-grid" :style="{ gridTemplateColumns: capacity > 8 ? 'repeat(3, minmax(0, 1fr))' : 'repeat(2, minmax(0, 1fr))' }">
@@ -588,19 +650,19 @@ const pct = (v: number) => `${Math.round(v * 100)}%`
               <div><em>培养基</em><b>{{ RECIPES[culture.medium.recipe].name }}（2,4-D {{ culture.medium.auxin }} / 6-BA {{ culture.medium.cytokinin }}）</b></div>
               <div><em>已培养</em><b>{{ culture.day.toFixed(1) }} 游戏日</b></div>
               <template v-if="isActiveStage(culture)">
-                <div><em>当前阶段剩余</em><b>约 {{ detailRemain.toFixed(2) }} 游戏日（25℃ 速度）</b></div>
+                <div><em>当前阶段剩余</em><b>约 {{ detailRemain.toFixed(2) }} 游戏日</b></div>
                 <div>
                   <em>阶段成功率</em>
-                  <b :class="{ warn: detailChance < 0.8 }">{{ pct(detailChance) }}（当前配方 × 温光）</b>
+                  <b :class="{ warn: detailChance < 0.8 }">{{ pct(detailChance) }}</b>
                 </div>
                 <div>
                   <em>污染风险</em>
-                  <b :class="{ warn: culture.contamination > 0.12 }">{{ pct(culture.contamination) }}（初值）· 按日判定</b>
+                  <b :class="{ warn: culture.contamination > 0.12 }">{{ pct(culture.contamination) }}</b>
                 </div>
-                <div><em>预计到成苗</em><b>约 {{ detailToPlantlet.toFixed(1) }} 游戏日（不失败）</b></div>
+                <div><em>预计到成苗</em><b>约 {{ detailToPlantlet.toFixed(1) }} 游戏日</b></div>
               </template>
               <template v-if="culture.stage === 'plantlet'">
-                <div><em>结实率</em><b>{{ culture.doubled && culture.ploidy === 'x' ? `部分不育 ${pct(culture.fertilityProb)}（自交逐代 +15% 稳定）` : culture.ploidy === 'n' ? '单倍体不育（需加倍）' : '可育' }}</b></div>
+                <div><em>结实率</em><b>{{ culture.doubled && culture.ploidy === 'x' ? `部分不育 ${pct(culture.fertilityProb)}` : culture.ploidy === 'n' ? '单倍体不育（需加倍）' : '可育' }}</b></div>
                 <div><em>状态</em><b>{{ culture.origin === 'dh' ? 'DH 纯合系 · 可直接移栽留种' : culture.clone ? '无性系苗 · 核基因型与原株一致' : '成苗 · 可移栽' }}</b></div>
               </template>
             </div>
@@ -608,7 +670,7 @@ const pct = (v: number) => `${Math.round(v * 100)}%`
 
           <div v-if="isActiveStage(culture)" class="cd-sec">
             <h5>转接培养基（¥{{ RECIPE_SWITCH_COST }}/次）</h5>
-            <p class="cd-tip">当前阶段「{{ STAGE_LABEL[culture.stage] }}」对型配方：<b>{{ desiredText }}</b>。换对配方可明显提高下一阶段成功率（1 次判定不过就褐化死亡）。</p>
+            <p class="cd-tip">当前阶段「{{ STAGE_LABEL[culture.stage] }}」对型配方：<b>{{ desiredText }}</b>。换对配方可提高下一阶段成功率。</p>
             <div class="chip-row">
               <button
                 v-for="rid in RECIPE_IDS"
@@ -679,19 +741,63 @@ const pct = (v: number) => `${Math.round(v * 100)}%`
           </div>
         </template>
 
+        <!-- ============ 小田地 ============ -->
+        <template v-else-if="station === 'field' && !culture">
+          <p class="sp-note">
+            小田地 {{ smallCap }} 床 · 已种 {{ smallUsed }} 床（变异株 {{ smallVariants }}）。每床 1 粒 → 1 株单株，成熟后可「自交留种」扩繁（种子直接进主库）；点植株卡可看性状并去育种台杂交。
+          </p>
+          <div class="bed-grid">
+            <div
+              v-for="i in smallCap"
+              :key="`bed-${i}`"
+              class="bed-card"
+              :class="{ 'is-empty': !bedPlant(i), 'is-variant': isVariantPlant(bedPlant(i)) }"
+            >
+              <template v-if="bedPlant(i)">
+                <button class="bed-main" type="button" @click="openBedPlantCard(bedPlant(i)!)">
+                  <span class="bed-top">
+                    <b>床 {{ i }} · #{{ bedPlant(i)!.id }}</b>
+                    <i v-if="isVariantPlant(bedPlant(i))" class="bed-var">变异株</i>
+                  </span>
+                  <small>{{ getSpecies(bedPlant(i)!.speciesId).name }} · {{ plantStageText(bedPlant(i)!) }} · 纯度 {{ bedPlant(i)!.purity }}%</small>
+                  <span class="slot-bar"><i :style="{ width: Math.round(bedPlant(i)!.growth * 100) + '%' }"></i></span>
+                  <span class="bed-seed">种子累积 {{ bedPlant(i)!.seedAccum.toFixed(1) }} 粒{{ bedPlant(i)!.seedHarvested ? ' · 已留种' : '' }}</span>
+                </button>
+                <button
+                  class="farm-btn farm-btn--green bed-btn"
+                  type="button"
+                  :disabled="bedPlant(i)!.stage !== 'mature' || !!bedPlant(i)!.seedHarvested"
+                  @click="harvestBed(bedPlant(i)!)"
+                >
+                  自交留种
+                </button>
+              </template>
+              <template v-else>
+                <button class="bed-empty" type="button" @click="pickBed(i - 1)">
+                  <span class="bed-plus">＋</span>
+                  <b>床位 {{ i }}</b>
+                  <small>选一份种子播 1 株</small>
+                </button>
+              </template>
+            </div>
+          </div>
+          <p class="sp-note ok-note" v-if="smallVariants > 0">
+            变异株 {{ smallVariants }} 株：点开植株卡查看性状，成熟留种即可把变异扩繁成新品系。
+          </p>
+        </template>
+
         <!-- ============ 加倍槽 ============ -->
         <template v-else-if="station === 'colchicine'">
           <div v-if="lab.level < 2" class="lock-box">
             <AppIcon name="lock" :size="20" />
             <div>
               <b>秋水仙素加倍槽需要实验室 Lv2</b>
-              <p>回到浮岛选中实验室，点「升级」（¥{{ fmtAmount(40000) }}）：解锁加倍槽，培养架扩到 12 皿位。</p>
+              <p>回到浮岛选中实验室，点「升级」（¥{{ fmtAmount(labUpgradeCost(lab.level)) }}）：解锁加倍槽，培养架扩到 12 皿位。</p>
             </div>
           </div>
           <template v-else>
             <p class="sp-note">
-              对象 = 不育的单拷贝组材料（花药单倍体苗 n / 远缘杂种苗 AB）。浓度 0.05%~0.2%、处理 12~24h：<b>成功率与死亡率同步上升</b>。成功 →
-              花药来源得 DH（100% 纯合锁定）；杂种得异源多倍体（可育、部分不育 35%，自交每代 +15% 稳定）。
+              对象为不育的单倍体苗或远缘杂种苗。浓度越高、时间越长，成功与死亡风险都越高；成功可得到纯合 DH 或可育的异源多倍体。
             </p>
             <h5 class="sp-h">① 选材料（可加倍 {{ doubleables.length }} 皿）</h5>
             <div class="colch-list">
@@ -717,36 +823,38 @@ const pct = (v: number) => `${Math.round(v * 100)}%`
             <h5 class="sp-h">② 秋水仙素浓度 × 时长</h5>
             <div class="env-group">
               <span class="env-label">浓度</span>
-              <button
-                v-for="cc in CONCS"
-                :key="cc"
-                class="mini-pill"
-                :class="{ active: conc === cc }"
-                type="button"
-                @click="conc = cc"
-              >
-                {{ cc }}%
-              </button>
+              <input
+                class="env-range"
+                type="range"
+                aria-label="秋水仙素浓度"
+                min="0.05"
+                max="0.2"
+                step="0.01"
+                :value="conc"
+                @input="onConcInput"
+              />
+              <b class="env-val">{{ conc.toFixed(2) }}%</b>
             </div>
             <div class="env-group">
               <span class="env-label">时长</span>
-              <button
-                v-for="h in HOURS"
-                :key="h"
-                class="mini-pill"
-                :class="{ active: hours === h }"
-                type="button"
-                @click="hours = h"
-              >
-                {{ h }}h
-              </button>
+              <input
+                class="env-range"
+                type="range"
+                aria-label="处理时长"
+                min="12"
+                max="24"
+                step="1"
+                :value="hours"
+                @input="onHoursInput"
+              />
+              <b class="env-val">{{ hours }}h</b>
             </div>
             <p class="sani-out">
               预计
               <b :class="{ warn: colchOut.success < 0.5 }">加倍成功 {{ pct(colchOut.success) }}</b>
               ·
               <b :class="{ warn: colchOut.death > 0.2 }">苗死亡 {{ pct(colchOut.death) }}</b>
-              <small>（其余为存活但未加倍：试剂白费，可再试）</small>
+              <small>（其余为存活但未加倍，可再试）</small>
             </p>
             <div class="bench-summary">
               <div><em>消耗</em><b>知识 {{ COLCHICINE_KNOWLEDGE_COST }} · 试剂 ¥{{ fmtAmount(COLCHICINE_MONEY_COST) }}</b></div>
@@ -1522,6 +1630,127 @@ const pct = (v: number) => `${Math.round(v * 100)}%`
   font-size: 11px;
   line-height: 1.45;
   font-weight: 700;
+}
+
+
+/* 小田地 */
+.env-range {
+  flex: 1;
+  min-width: 80px;
+  accent-color: #4f9a2b;
+  height: 24px;
+}
+.env-val {
+  flex: none;
+  min-width: 68px;
+  text-align: right;
+  font-size: 11.5px;
+  font-weight: 900;
+  color: var(--brown-800);
+  font-variant-numeric: tabular-nums;
+}
+.bed-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.bed-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px;
+  border-radius: 13px;
+  border: 2px solid rgba(122, 74, 34, 0.4);
+  background: rgba(255, 255, 255, 0.74);
+}
+.bed-card.is-variant {
+  border-color: #d9a11a;
+  background: #fff8e4;
+}
+.bed-card.is-empty {
+  border-style: dashed;
+  background: rgba(255, 255, 255, 0.4);
+}
+.bed-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-family: inherit;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.bed-top {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.bed-top b {
+  font-size: 11.5px;
+  font-weight: 900;
+  color: var(--brown-800);
+}
+.bed-var {
+  font-style: normal;
+  font-size: 9px;
+  font-weight: 900;
+  color: #8a4a00;
+  background: #ffe9b8;
+  border: 1px solid #d9a11a;
+  border-radius: 999px;
+  padding: 1px 5px;
+}
+.bed-main small {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bed-seed {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--ink-faint);
+}
+.bed-btn {
+  width: 100%;
+  justify-content: center;
+  padding: 5px 8px;
+  font-size: 11px;
+  min-height: 30px;
+}
+.bed-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 118px;
+  border: none;
+  background: transparent;
+  color: var(--ink-soft);
+  font-family: inherit;
+  cursor: pointer;
+}
+.bed-empty b {
+  font-size: 12px;
+  font-weight: 900;
+  color: var(--brown-800);
+}
+.bed-empty small {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--ink-faint);
+}
+.bed-plus {
+  font-size: 20px;
+  font-weight: 900;
+  line-height: 1;
+  color: #4f9a2b;
 }
 
 @media (max-width: 720px) {

@@ -26,7 +26,7 @@ function oldSave(): GameState {
   delete f.plantIds
   p.slotInField = undefined
   for (const id of Object.keys(s.plants)) if (id !== p.id) delete s.plants[id]
-  // 试验田：1 块已建 + 小区里 3 株（不该拆成 9/16 株）
+  // 试验田：1 块已建 + 1 个小区（品系群体）
   s.fields['1,0'] = makeField(s.worldSeed, 1, 0)
   // v0.21：试验田需紧邻实验室
   s.fields['2,0'] = makeField(s.worldSeed, 2, 0)
@@ -53,10 +53,10 @@ describe('旧存档迁移（v0.18 → v0.19 → v0.20）', () => {
     // 900 ÷9 = 100 → ×1000 = 100000
     expect(s.money).toBe(100_000)
     expect(s.knowledge).toBe(100_000)
-    // 旧档种子：12 粒 → 普通田 1 粒 → 试验田小区 3 粒 = 余 8 粒；v19 ×9 = 72，v20 保持粒数
-    expect(old.lots['lot-0']!.count).toBe(8)
-    expect(s.lots['lot-0']!.count).toBe(72)
-    expect(s.starterSeeds).toBe(72)
+    // 旧档种子：12 粒 → 普通田 1 粒 → 试验田小区 1 粒 = 余 10 粒；v19 ×9 = 90，v20 保持粒数
+    expect(old.lots['lot-0']!.count).toBe(10)
+    expect(s.lots['lot-0']!.count).toBe(90)
+    expect(s.starterSeeds).toBe(90)
     const field = s.fields['0,0']!
     const ids = fieldPlantIds(field)
     expect(ids).toHaveLength(9)
@@ -74,11 +74,11 @@ describe('旧存档迁移（v0.18 → v0.19 → v0.20）', () => {
     const total = ids.reduce((a, id) => a + s.plants[id]!.phenotype.yieldPerSec, 0)
     expect(total).toBeGreaterThan(100)
     expect(total).toBeLessThan(2000)
-    // 试验田不拆：仍 3 株/小区、seedAccum 只 ÷9 不 ×1000
+    // 试验田不拆：小区为 1 个品系群体、seedAccum 只 ÷9 不 ×1000
     const tri = s.fields['1,0']!
     expect(tri.use).toBe('trial')
     const plotPlants = tri.trial!.plots[0]!.plantIds
-    expect(plotPlants).toHaveLength(3)
+    expect(plotPlants).toHaveLength(1)
     for (const id of plotPlants) expect(s.plants[id]!.seedAccum).toBeCloseTo(1, 6)
   })
 

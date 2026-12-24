@@ -16,6 +16,7 @@ import BreedingPanel from '@/ui/BreedingPanel.vue'
 import TrialPanel from '@/ui/TrialPanel.vue'
 import TrialScene from '@/ui/TrialScene.vue'
 import LabScene from '@/ui/LabScene.vue'
+import SeedLibrary from '@/ui/SeedLibrary.vue'
 import Toasts from '@/ui/Toasts.vue'
 
 const game = useGameStore()
@@ -64,9 +65,10 @@ function onKeydown(e: KeyboardEvent) {
       ui.closePlantCard()
       return
     }
-    if (ui.taskOpen || ui.settingsOpen) {
+    if (ui.taskOpen || ui.settingsOpen || ui.seedLibraryOpen) {
       ui.taskOpen = false
       ui.settingsOpen = false
+      ui.seedLibraryOpen = false
       return
     }
     ui.clearSelection()
@@ -111,6 +113,7 @@ onBeforeUnmount(() => {
     <TrialScene />
     <LabScene />
     <SeedPicker />
+    <SeedLibrary />
     <MentorDialogue />
     <Toasts />
     <TaskPanel />

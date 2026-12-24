@@ -88,12 +88,12 @@ function eventToCell(clientX: number, clientY: number): { x: number; y: number }
   const r = rayFromEvent(clientX, clientY)
   if (!r) return null
 
-  // 先按地块体积（含作物/试验站高度）做盒体拾取：点植株或建筑本体也能选中脚下地块
+  // 先按地块体积（含作物/建筑高度）做盒体拾取：点植株或建筑本体也能选中脚下地块
   let bestT = Infinity
   let bestCell: { x: number; y: number } | null = null
   for (const f of Object.values(game.fields)) {
     if (!f.unlocked) continue
-    const tall = f.use === 'station' || f.use === 'lab' || f.use === 'trial' || fieldHasPlants(f)
+    const tall = f.use === 'lab' || f.use === 'trial' || fieldHasPlants(f)
     const cx = f.x * 2
     const cz = f.y * 2
     pickBox.min.set(cx - 0.95, -0.62, cz - 0.95)
@@ -190,6 +190,7 @@ function handleTap(clientX: number, clientY: number) {
 }
 
 function onPointerDown(e: PointerEvent) {
+  if (ui.trialScene) return
   if (e.pointerType === 'mouse' && e.button !== 0) return
   if (e.pointerType !== 'mouse') e.preventDefault()
   try {
@@ -334,6 +335,7 @@ function onPointerLeave(e: PointerEvent) {
 }
 
 function onWheel(e: WheelEvent) {
+  if (ui.trialScene) return
   e.preventDefault()
   const factor = Math.exp(-e.deltaY * 0.0013)
   applyZoom(ui.zoom * factor)
@@ -388,6 +390,23 @@ const { onLoop } = useRenderLoop()
 onLoop(() => {
   const cam = camera.value as OrthographicCamera | undefined
   if (!cam) return
+  // 相机平滑推进（详细查看试验田 / 返回浮岛）
+  const tgt = ui.camTarget
+  if (tgt) {
+    const k = 0.16
+    ui.camX += (tgt.x - ui.camX) * k
+    ui.camZ += (tgt.z - ui.camZ) * k
+    ui.zoom += (tgt.zoom - ui.zoom) * k
+    const doneX = Math.abs(tgt.x - ui.camX) < 0.012
+    const doneZ = Math.abs(tgt.z - ui.camZ) < 0.012
+    const doneZ2 = Math.abs(tgt.zoom - ui.zoom) < 0.006
+    if (doneX && doneZ && doneZ2) {
+      ui.camX = tgt.x
+      ui.camZ = tgt.z
+      ui.zoom = tgt.zoom
+      ui.camTarget = null
+    }
+  }
   const halfH = effectiveHalfH()
   const halfW = halfH * ui.aspect
   cam.position.set(ui.camX + CAM_OFF_X, CAM_Y, ui.camZ + CAM_OFF_Z)

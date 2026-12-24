@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
- * 试验田近景子场景（相机推进式全屏视图）：
- * - 显示试验田各小区/各株位置，可拖动植株调整株位（同小区重排 / 跨小区移位或交换）
- * - 把单株或整列（小区整组）拖入母本框 / 父本框：同株（或母本单独）→ 自交，不同亲本 → 杂交
+ * 试验田近景子场景（相机推进视图）：
+ * - 打开时把 3D 相机平滑推进到该试验田；关闭后回到原视角
+ * - 每个小区 = 1 个品系群体（约 1 万株），把小区拖入母本/父本框做品系间杂交（或自交）
  * - 右侧「本试验田独立种子池」：留种只进这里不进球库，「投入生产」可改名（或沿用默认名）后进主种子库
  */
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
@@ -45,7 +45,7 @@ function speciesOfPlant(p: PlantState | undefined) {
 function plotTitle(plot: TrialPlot): string {
   const first = slotPlant(plot, 0) ?? plotPlantList(plot)[0]
   const sp = speciesOfPlant(first)
-  return sp ? `${sp.name}×${plot.plantIds.length}` : `空 · ${plot.plantIds.length} 株`
+  return sp ? `${sp.name} · 约 1 万株` : '空小区'
 }
 
 function stageMark(p: PlantState): string {
@@ -58,7 +58,7 @@ function stageMark(p: PlantState): string {
 interface Sel {
   plantId: string
   label: string
-  /** 整列（小区整组）拖入时记录小区序号 */
+  /** 小区品系拖入时记录小区序号 */
   groupPlot?: number
 }
 const mother = ref<Sel | null>(null)
@@ -79,7 +79,7 @@ const actionLabel = computed(() => {
   return `杂交留种（-${CROSS_KNOWLEDGE_COST} 知识）`
 })
 const actionHint = computed(() => {
-  if (actionMode.value === 'none') return '把植株或整列拖到下面两个框里'
+  if (actionMode.value === 'none') return '把品系小区拖到下面两个框里'
   if (actionMode.value === 'self') {
     return father.value
       ? '同一株 / 同一列放两边 = 自交'
@@ -106,7 +106,7 @@ function executeBreed() {
   clearSel()
 }
 
-// 整列（小区整组）→ 取该组里最适合当亲本的一株作为代表
+// 小区品系 → 取该小区代表株作为亲本
 function pickGroupPlant(plot: TrialPlot): Sel | null {
   const list = plotPlantList(plot)
   if (!list.length) return null
@@ -116,7 +116,7 @@ function pickGroupPlant(plot: TrialPlot): Sel | null {
     list[0]!
   return {
     plantId: rep.id,
-    label: `${plotLabel(plot.index)} 整列（${list.length} 株）`,
+    label: `${plotLabel(plot.index)} 品系小区`,
     groupPlot: plot.index,
   }
 }
@@ -292,21 +292,21 @@ watch(
                   v-if="plot.plantIds.length"
                   class="group-handle"
                   type="button"
-                  title="拖动整列（本小区全部植株）到母本/父本框"
+                  title="拖动本小区品系到母本/父本框"
                   @pointerdown="
                     onPointerDown($event, {
                       kind: 'group',
                       plotIndex: plot.index,
-                      label: plotLabel(plot.index) + ' 整列',
+                      label: plotLabel(plot.index) + ' 品系',
                     })
                   "
                 >
-                  ⋮⋮ 整列
+                  ⋮⋮ 品系
                 </button>
               </div>
 
               <div v-if="plot.plantIds.length" class="slot-row">
-                <template v-for="slot in 3" :key="slot">
+                <template v-for="slot in 1" :key="slot">
                   <div
                     v-if="slotPlant(plot, slot - 1)"
                     class="tplant"
@@ -319,7 +319,7 @@ watch(
                     data-drop="slot"
                     :data-plot="plot.index"
                     :data-slot="slot - 1"
-                    :title="`拖动 #${slotPlant(plot, slot - 1)!.id}：拖到别的株位调整位置，或拖到母本/父本框`"
+                    :title="`拖动 ${plotLabel(plot.index)} 品系到母本/父本框`"
                     @pointerdown="
                       onPointerDown($event, {
                         kind: 'plant',
@@ -364,7 +364,7 @@ watch(
               data-drop="mother"
             >
               <em>母本框</em>
-              <b>{{ mother ? mother.label : '拖单株 / 整列到这里' }}</b>
+              <b>{{ mother ? mother.label : '拖品系小区到这里' }}</b>
               <button v-if="mother" class="drop-x" type="button" aria-label="清空母本" @click="mother = null">
                 ×
               </button>
@@ -375,7 +375,7 @@ watch(
               data-drop="father"
             >
               <em>父本框</em>
-              <b>{{ father ? father.label : '拖单株 / 整列到这里' }}</b>
+              <b>{{ father ? father.label : '拖品系小区到这里' }}</b>
               <button v-if="father" class="drop-x" type="button" aria-label="清空父本" @click="father = null">
                 ×
               </button>
@@ -393,7 +393,7 @@ watch(
               <span class="breed-hint">{{ actionHint }}</span>
             </div>
           </div>
-          <p class="scene-note">拖动植株到其它株位可调整株位（同区重排 / 跨区交换）；间行种植时可拖「整列」整组入框。</p>
+          <p class="scene-note">每个小区是一个品系群体；把小区拖入母本框 / 父本框做品系间杂交（同一小区放两边 = 自交）。需要单株选育变异株，请去实验室「小田地」。</p>
         </div>
 
         <!-- 本试验田独立种子池 -->
@@ -416,7 +416,7 @@ watch(
               <button class="promote-btn" type="button" @click="askPromote(e)">投入生产</button>
             </div>
           </div>
-          <p v-else class="pool-empty">还是空的——在下方拖植株/整列做自交或杂交，收的种子会先存到这里。</p>
+          <p v-else class="pool-empty">还是空的——把品系小区拖到母本/父本框做杂交，收的种子会先存到这里。</p>
         </aside>
       </div>
 
@@ -466,13 +466,14 @@ watch(
   z-index: 56;
   display: flex;
   flex-direction: column;
-  background:
-    radial-gradient(120% 80% at 50% 0%, #c5ecff 0%, #e8f6d8 58%, #d2ebbe 100%);
+  background: radial-gradient(120% 80% at 50% 0%, rgba(197, 236, 255, 0.16), rgba(210, 235, 190, 0.12));
   font-family: var(--font-game);
+  pointer-events: none;
   color: var(--ink);
   overflow: hidden;
 }
 .scene-top {
+  pointer-events: auto;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -531,6 +532,7 @@ watch(
   padding: 4px calc(var(--safe-right) + 14px) calc(var(--safe-bottom) + 12px) calc(var(--safe-left) + 14px);
 }
 .field-wrap {
+  pointer-events: auto;
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -808,6 +810,7 @@ watch(
   text-align: center;
 }
 .pool-panel {
+  pointer-events: auto;
   width: 320px;
   flex: none;
   min-height: 0;
@@ -1040,6 +1043,7 @@ watch(
   opacity: 0.1;
 }
 .scene-enter-from .pool-panel {
+  pointer-events: auto;
   transform: translateX(26px);
   opacity: 0;
 }
@@ -1068,6 +1072,7 @@ watch(
     gap: 8px;
   }
   .field-wrap {
+  pointer-events: auto;
     overflow: visible;
     justify-content: flex-start;
     flex: none;
@@ -1088,6 +1093,7 @@ watch(
     min-height: 58px;
   }
   .pool-panel {
+  pointer-events: auto;
     width: 100%;
     max-height: 34dvh;
     flex: none;
@@ -1128,6 +1134,7 @@ watch(
     overflow: hidden;
   }
   .field-wrap {
+  pointer-events: auto;
     flex: 1;
     min-height: 0;
     overflow-y: auto;
@@ -1170,6 +1177,7 @@ watch(
     display: none;
   }
   .pool-panel {
+  pointer-events: auto;
     width: 260px;
     max-height: none;
     flex: none;

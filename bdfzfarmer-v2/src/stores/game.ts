@@ -20,7 +20,6 @@ import {
 import { clearSave, loadGame, saveGame } from '@/game/core/save'
 import {
   advanceGame,
-  buildStation as buildStationCore,
   computePlantPhenotype,
   fastForwardPlant as fastForwardPlantCore,
   fieldPlantIds,
@@ -28,14 +27,15 @@ import {
   moneyPerSec as calcMoneyPerSec,
   plantFromLot,
   removePlantFromField,
+  sellLotSeeds as sellLotSeedsCore,
+  setFieldAutoSow as setFieldAutoSowCore,
+  setFieldSeedRetention as setFieldSeedRetentionCore,
   totalSeeds,
-  upgradeStation as upgradeStationCore,
-  type BuildResult,
   type FastForwardResult,
   type PlantResult,
 } from '@/game/core/plants'
 import { getSpecies } from '@/game/config/species'
-import { SCENE_TIME_SCALE, OFFLINE_FULL_SPEED_SECONDS, offlineEffectiveSeconds } from '@/game/core/time'
+import { SCENE_TIME_SCALE, offlineEffectiveSeconds } from '@/game/core/time'
 import {
   buildLab as buildLabCore,
   upgradeLab as upgradeLabCore,
@@ -65,6 +65,7 @@ import {
   crossPlantLots,
   moveTrialPlant as moveTrialPlantCore,
   plantInPlot as plantInPlotCore,
+  plantInSmallField as plantInSmallFieldCore,
   promoteTrialLot as promoteTrialLotCore,
   selfPlantLot,
   upgradeTrial as upgradeTrialCore,
@@ -304,35 +305,10 @@ export const useGameStore = defineStore('game', {
       }
       if (planted > 0) {
         const ui = useUiStore()
-        ui.toast(`种下 ${planted} 单元（每粒 1 单元，本格 ${fieldPlantIds(this.fields[cellKey(x, y)]).length}/16 单元/亩）`, 'success')
+        ui.toast(`种下 ${planted} 粒 · 占 ${planted} 个单元（本格 ${fieldPlantIds(this.fields[cellKey(x, y)]).length}/16 单元）`, 'success')
         this.persist()
       }
       return { ok: planted > 0, reason: planted > 0 ? undefined : '没有可播的种子或空位' }
-    },
-
-    buildStation(x: number, y: number): BuildResult {
-      if (this.tutorial.mode === 'guided') {
-        return { ok: false, reason: `先完成当前引导步骤：${this.guideDef.title}` }
-      }
-      const res = buildStationCore(this.$state as GameState, x, y)
-      if (res.ok) {
-        useUiStore().toast('试验站建好了 · 开始产出知识', 'success')
-        this.persist()
-      }
-      return res
-    },
-
-    upgradeStation(x: number, y: number): BuildResult {
-      if (this.tutorial.mode === 'guided') {
-        return { ok: false, reason: `先完成当前引导步骤：${this.guideDef.title}` }
-      }
-      const res = upgradeStationCore(this.$state as GameState, x, y)
-      if (res.ok) {
-        const level = this.fields[cellKey(x, y)]?.stationLevel ?? 2
-        useUiStore().toast(`试验站升到 Lv${level}`, 'success')
-        this.persist()
-      }
-      return res
     },
 
     removePlant(x: number, y: number): boolean {
@@ -424,7 +400,7 @@ export const useGameStore = defineStore('game', {
     // ---------- 任务结算（M2：T1 可结算） ----------
     claimTask(id: TaskId): { ok: boolean; reason?: string } {
       if (this.tutorial.tasks[id] !== 'active') {
-        return { ok: false, reason: id === 'T1' ? '任务尚未激活' : '该任务将在后续里程碑开放' }
+        return { ok: false, reason: id === 'T1' ? '任务尚未激活' : '该任务尚未开放' }
       }
       const progress = taskProgress(this.$state as GameState, id)
       if (!progress) return { ok: false, reason: '该任务尚未实现' }
@@ -445,15 +421,13 @@ export const useGameStore = defineStore('game', {
       if (this.tutorial.mode === 'guided') {
         return { ok: false, reason: '引导完成后才能留种' }
       }
+      const inBed = !!this.plants[plantId]?.inLabBed
       const res = selfPlantLot(this.$state as GameState, plantId)
       if (res.ok) {
         const ui = useUiStore()
         const variants = res.lotIds?.length ?? 0
-        const inTrial = !!this.plants[plantId]?.inTrial
         ui.toast(
-          `自交留种：收 ${res.seeds} 粒${variants > 1 ? ` · 分离出 ${variants} 种基因型批次` : ''}，${
-            inTrial ? '已入本试验田种子池（可投产后进主库）' : '已入品系库'
-          }`,
+          `自交留种：收 ${res.seeds} 粒${variants > 1 ? ` · 分离出 ${variants} 种基因型批次` : ''}，${inBed ? '已入主种子库' : '已入本试验田种子池（可投产后进主库）'}`,
           'success',
         )
         this.persist()
@@ -477,11 +451,9 @@ export const useGameStore = defineStore('game', {
           return res
         }
         const variants = res.lotIds?.length ?? 0
-        const inTrial = !!this.plants[motherId]?.inTrial
+        const inBed = !!this.plants[motherId]?.inLabBed
         ui.toast(
-          `杂交成功：收 ${res.seeds} 粒 F1${variants > 1 ? ` · ${variants} 个基因型批次` : ''}，${
-            inTrial ? '已入本试验田种子池（可投产后进主库）' : '已入品系库'
-          }`,
+          `杂交成功：收 ${res.seeds} 粒 F1${variants > 1 ? ` · ${variants} 个基因型批次` : ''}，${inBed ? '已入主种子库' : '已入本试验田种子池（可投产后进主库）'}`,
           'success',
         )
         this.persist()
@@ -499,11 +471,9 @@ export const useGameStore = defineStore('game', {
         const bg = res.lotIds?.length
           ? this.lots[res.lotIds[0]!]?.backgroundRecovery
           : undefined
-        const inTrial = !!this.plants[motherId]?.inTrial
+        const inBed = !!this.plants[motherId]?.inLabBed
         ui.toast(
-          `回交成功：收 ${res.seeds} 粒${bg ? ` · 轮回亲本背景约 ${Math.round(bg * 100)}%` : ''}，${
-            inTrial ? '已入本试验田种子池（可投产后进主库）' : '已入品系库'
-          }`,
+          `回交成功：收 ${res.seeds} 粒${bg ? ` · 轮回亲本背景约 ${Math.round(bg * 100)}%` : ''}，${inBed ? '已入主种子库' : '已入本试验田种子池（可投产后进主库）'}`,
           'success',
         )
         this.persist()
@@ -517,8 +487,12 @@ export const useGameStore = defineStore('game', {
       }
       const res = buildTrialCore(this.$state as GameState, x, y)
       if (res.ok) {
-        useUiStore().toast('试验田建好了 · 可在小区里播种做品比/单株选择', 'success')
+        const ui = useUiStore()
+        ui.toast('试验田建好了 · 可在小区里播种做品比/单株选择', 'success')
+        ui.mentorTip('tip-trial-purpose')
         this.persist()
+      } else if (res.reason?.includes('实验室')) {
+        useUiStore().mentorTip('tip-trial-lab')
       }
       return res
     },
@@ -546,9 +520,47 @@ export const useGameStore = defineStore('game', {
         const lot = this.lots[lotId]
         const sp = lot ? getSpecies(lot.speciesId) : undefined
         useUiStore().toast(
-          `${plot ? plotLabel(plotIndex) : ''} 小区播下 ${res.plantIds?.length ?? 0} 株${sp?.name ?? ''}`,
+          `${plot ? plotLabel(plotIndex) : ''} 小区播下 1 粒${sp?.name ?? ''} → 品系群体（约 1 万株）`,
           'success',
         )
+        this.persist()
+      }
+      return res
+    },
+
+    /** 实验室小田地单株床位播种：1 粒种子 → 1 株（保留个体差异，可选变异单株扩繁） */
+    setFieldRetention(x: number, y: number, rate: number): { ok: boolean; reason?: string; retention?: number } {
+      const res = setFieldSeedRetentionCore(this.$state as GameState, x, y, rate)
+      if (res.ok) this.persist()
+      return res
+    },
+
+    setFieldAutoSow(x: number, y: number, on: boolean): { ok: boolean; reason?: string; autoSow?: boolean } {
+      const res = setFieldAutoSowCore(this.$state as GameState, x, y, on)
+      if (res.ok) this.persist()
+      return res
+    },
+
+    sellSeeds(lotId: string, count?: number): { ok: boolean; reason?: string; seeds?: number; money?: number; price?: number } {
+      const res = sellLotSeedsCore(this.$state as GameState, lotId, count)
+      if (res.ok) {
+        const lot = this.lots[lotId]
+        const sp = lot ? getSpecies(lot.speciesId) : undefined
+        useUiStore().toast(`卖出 ${res.seeds} 粒${sp?.name ?? ''}种子，+¥${fmtAmount(res.money ?? 0)}`, 'success')
+        this.persist()
+      }
+      return res
+    },
+
+    plantInBed(x: number, y: number, bedIndex: number, lotId: string): { ok: boolean; reason?: string; plantId?: string } {
+      if (this.tutorial.mode === 'guided') {
+        return { ok: false, reason: `先完成当前引导步骤：${this.guideDef.title}` }
+      }
+      const res = plantInSmallFieldCore(this.$state as GameState, x, y, bedIndex, lotId)
+      if (res.ok) {
+        const lot = this.lots[lotId]
+        const sp = lot ? getSpecies(lot.speciesId) : undefined
+        useUiStore().toast(`小田地床位 ${bedIndex + 1} 种下 1 粒${sp?.name ?? ''} → 1 株`, 'success')
         this.persist()
       }
       return res
@@ -578,7 +590,9 @@ export const useGameStore = defineStore('game', {
       }
       const res = buildLabCore(this.$state as GameState, x, y)
       if (res.ok) {
-        useUiStore().toast('实验室 Lv1 建好了 · 点击「进入实验室」开始组培', 'success')
+        const ui = useUiStore()
+        ui.toast('实验室 Lv1 建好了 · 点击「进入实验室」开始组培', 'success')
+        ui.mentorTip('tip-lab-built')
         this.persist()
       }
       return res
@@ -609,7 +623,7 @@ export const useGameStore = defineStore('game', {
       return res
     },
 
-    setLabSettings(x: number, y: number, patch: { temp?: number; photoperiod?: 0 | 12 | 24 }): LabActionResult {
+    setLabSettings(x: number, y: number, patch: { temp?: number; photoperiod?: number }): LabActionResult {
       const res = setLabSettingsCore(this.$state as GameState, x, y, patch)
       if (res.ok) this.persist()
       return res
@@ -630,6 +644,7 @@ export const useGameStore = defineStore('game', {
             'success',
           )
         }
+        ui.mentorTip('tip-shelf')
         this.persist()
       }
       return res
@@ -722,6 +737,10 @@ export const useGameStore = defineStore('game', {
           )
         }
       }
+      if (summary.harvested > 0) {
+        const seedPart = summary.seedsRetained > 0 ? ` · 留种 ${summary.seedsRetained} 粒` : ''
+        ui.toast(`成熟收割 ${summary.harvested} 株 · 售粮 +¥${fmtAmount(summary.moneyGained)}${seedPart}`, 'success')
+      }
       if (summary.matured.length) {
         const first = this.plants[summary.matured[0]!]
         if (first) {
@@ -746,15 +765,13 @@ export const useGameStore = defineStore('game', {
       const effective = offlineEffectiveSeconds(dtReal)
       const summary = advanceGame(this.$state as GameState, effective, { offline: true })
       const ui = useUiStore()
-      if (summary.moneyGained >= 1 || summary.matured.length) {
+      if (summary.moneyGained >= 1 || summary.harvested > 0 || summary.matured.length) {
         const parts: string[] = []
         if (summary.moneyGained >= 1) parts.push(`+¥${fmtAmount(summary.moneyGained)}`)
-        if (summary.matured.length) parts.push(`${summary.matured.length} 株成熟`)
-        const spanText =
-          dtReal > OFFLINE_FULL_SPEED_SECONDS
-            ? `离线 ${formatSpan(dtReal)}（速率已减慢 · 等效 ${formatSpan(effective)}）`
-            : `离线 ${formatSpan(dtReal)}`
-        ui.toast(`${spanText}：${parts.join(' · ')}（离线不产知识）`, 'info')
+        if (summary.harvested > 0) parts.push(`收割 ${summary.harvested} 株`)
+        else if (summary.matured.length) parts.push(`${summary.matured.length} 株成熟`)
+        if (summary.seedsRetained > 0) parts.push(`留种 ${summary.seedsRetained} 粒`)
+        ui.toast(`离线 ${formatSpan(dtReal)}：${parts.join(' · ')}`, 'info')
       }
       this.persist()
     },

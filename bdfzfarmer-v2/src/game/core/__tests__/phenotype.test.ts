@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { calcPhenotype } from '@/game/core/phenotype'
-import { makeGenotype, crossGenotypes, doubleGenome } from '@/game/core/genetics'
+import { makeGenotype, crossGenotypes, doubleGenome, selfGenotype } from '@/game/core/genetics'
 import { makeIndividual, neutralIndividual } from '@/game/core/individual'
 import { createRng } from '@/game/core/rng'
 import { SPECIES } from '@/game/config/species'
@@ -195,7 +195,7 @@ describe('育性、纯度与杂种优势', () => {
     expect(pStable.yieldPerSec).toBeCloseTo(emmer.base.yield, 8)
   })
 
-  it('F1 杂种优势：purity=0 时 +25%，只在 isF1 时生效', () => {
+  it('杂种优势按基因型杂合度生效：purity=0 时 +25%，自交纯合化后回落（不再只看 F1）', () => {
     const base = makeGenotype(['A'])
     const alt = cloneGenotype(base)
     for (const id of LOCUS_IDS) {
@@ -206,9 +206,17 @@ describe('育性、纯度与杂种优势', () => {
     const normal = calcPhenotype(foxtail, f1, neutral, atOptimum())
     const asF1 = calcPhenotype(foxtail, f1, neutral, atOptimum(), { isF1: true })
     expect(asF1.purity).toBe(0)
+    expect(normal.purity).toBe(0)
     expect(asF1.heterosisPct).toBe(25)
-    expect(asF1.yieldPerSec / normal.yieldPerSec).toBeCloseTo(1.25, 8)
+    expect(normal.heterosisPct).toBe(25)
+    expect(asF1.yieldPerSec / normal.yieldPerSec).toBeCloseTo(1, 8)
     expect(asF1.labels.some((l) => l.includes('杂种优势'))).toBe(true)
+    // 自交一代：杂合度下降（纯度上升）→ 杂种优势回落、产量降低
+    const selfed = selfGenotype(f1, createRng(9))
+    const p2 = calcPhenotype(foxtail, selfed, neutral, atOptimum())
+    expect(p2.purity).toBeGreaterThan(0)
+    expect(p2.heterosisPct).toBeLessThan(25)
+    expect(p2.yieldPerSec).toBeLessThan(normal.yieldPerSec)
   })
 
   it('CMS 细胞质 S + 无恢复基因 → 花粉不育（只能做母本）；Rf 恢复；核不育 msms 同样不育', () => {

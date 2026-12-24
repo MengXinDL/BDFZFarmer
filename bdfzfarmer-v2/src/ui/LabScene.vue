@@ -1,8 +1,7 @@
 <script setup lang="ts">
 /**
  * 实验室室内子场景（M4）：
- * - 全屏 2.5D 俯视「组培间」：设备随等级搬进来（配液台 / 超净台 / 培养架；Lv2 加倍槽；Lv3/4 待 M5）
- * - 进入自动 0.2× 慢放（顶栏显示 ⏱ 0.2×；不暂停，返回浮岛恢复 ×1）
+ * - 2.5D 俯视「组培间」：配液台 / 超净台 / 培养架 / 小田地；Lv2 加倍槽
  * - 点设备打开对应面板（LabStation）；左上「← 返回浮岛」
  * - 另有「选择接收实验室」弹窗（试验田/田里植株组培取材，多座实验室可选）
  */
@@ -12,11 +11,12 @@ import { useUiStore, type LabStationKey } from '@/stores/ui'
 import { cellKey } from '@/game/core/state'
 import {
   KIND_SHORT,
-  LAB_LEVEL_CAP,
   RECIPES,
   STAGE_LABEL,
+  ensureSmallField,
   labShelfCapacity,
   labUpgradeCost,
+  smallFieldCapacity,
 } from '@/game/core/lab'
 import { getSpecies } from '@/game/config/species'
 import { fmtAmount } from '@/game/config/format'
@@ -35,6 +35,44 @@ const stats = computed(
   () => lab.value?.stats ?? { media: 0, inoculated: 0, plantlets: 0, transplanted: 0, doubled: 0, embryos: 0 },
 )
 const plantletCount = computed(() => lab.value?.shelves.filter((c) => c.stage === 'plantlet').length ?? 0)
+const smallBedCap = computed(() => (lab.value ? smallFieldCapacity(lab.value.level) : 0))
+const smallBedUsed = computed(() => {
+  const l = lab.value
+  if (!l) return 0
+  return ensureSmallField(l).beds.filter(Boolean).length
+})
+const smallVariantCount = computed(() => {
+  const l = lab.value
+  if (!l) return 0
+  const beds = ensureSmallField(l).beds
+  let n = 0
+  for (const id of beds) {
+    const p = id ? game.plants[id] : undefined
+    if (p && isVariantPlant(p)) n += 1
+  }
+  return n
+})
+function bedPlantId(i: number): string | null {
+  const l = lab.value
+  return l?.smallField?.beds[i - 1] ?? null
+}
+function bedIsVariant(i: number): boolean {
+  const id = bedPlantId(i)
+  const p = id ? game.plants[id] : undefined
+  return p ? isVariantPlant(p) : false
+}
+function isVariantPlant(p: { individual?: { polygenes?: Record<string, number>; heightBias?: number; vigor?: number } }): boolean {
+  const ind = p.individual
+  if (!ind) return false
+  const pg = ind.polygenes ?? {}
+  const dev =
+    Math.abs(pg.yield ?? 0) +
+    Math.abs(pg.seedYield ?? 0) +
+    Math.abs(pg.height ?? 0) +
+    Math.abs((ind.heightBias ?? 1) - 1) +
+    Math.abs((ind.vigor ?? 1) - 1)
+  return dev >= 0.22
+}
 
 function openStation(key: LabStationKey) {
   ui.openLabStation(key)
@@ -71,7 +109,7 @@ const transferIsTrial = computed(() => !!transferPlant.value?.inTrial)
       <button class="back-btn" type="button" @click="backIsland">← 返回浮岛</button>
       <div class="scene-title">
         <b>实验室 Lv{{ lab.level }} · 组培间</b>
-        <span>({{ field.x }},{{ field.y }}) · ⏱ 0.2× 慢放中（不暂停）· 第 {{ game.gameDay }} 日</span>
+        <span>({{ field.x }},{{ field.y }}) · 第 {{ game.gameDay }} 日</span>
       </div>
       <div class="scene-tag" :class="{ warn: plantletCount > 0 }">
         培养架 {{ lab.shelves.length }}/{{ capacity }}
@@ -83,7 +121,7 @@ const transferIsTrial = computed(() => !!transferPlant.value?.inTrial)
       <section class="room" aria-label="实验设备">
         <div class="room-head">
           <b>组培间</b>
-          <span>设备随等级「一件件搬进来」：点设备打开面板 · 当前配方 {{ RECIPES[lab.recipe].short }}型</span>
+          <span>点设备打开面板 · 当前配方 {{ RECIPES[lab.recipe].short }}型</span>
         </div>
 
         <div class="devices">
@@ -125,6 +163,21 @@ const transferIsTrial = computed(() => !!transferPlant.value?.inTrial)
             <span class="dev-go">›</span>
           </button>
 
+          <button class="device fieldwide" type="button" @click="openStation('field')">
+            <span class="dev-ico"><AppIcon name="sprout" :size="26" /></span>
+            <span class="dev-main">
+              <b>小田地（{{ smallBedUsed }}/{{ smallBedCap }} 床）</b>
+              <small>单株播种 / 组培苗炼苗 · 挑选变异单株、自交或杂交扩繁</small>
+              <span class="field-beds" aria-hidden="true">
+                <template v-for="i in smallBedCap" :key="`bed-${i}`">
+                  <i class="bed-dot" :class="{ on: !!bedPlantId(i), variant: bedIsVariant(i) }"></i>
+                </template>
+                <em v-if="smallVariantCount > 0" class="variant-tag">变异株 {{ smallVariantCount }}</em>
+              </span>
+            </span>
+            <span class="dev-go">›</span>
+          </button>
+
           <button
             class="device colch"
             :class="{ locked: lab.level < 2 }"
@@ -144,23 +197,20 @@ const transferIsTrial = computed(() => !!transferPlant.value?.inTrial)
             <span class="dev-ico"><AppIcon name="lock" :size="22" /></span>
             <span class="dev-main">
               <b>诱变台 · 通风柜</b>
-              <small>Lv3 · EMS/辐射诱变（M5 开放）</small>
+              <small>尚未开放</small>
             </span>
           </div>
           <div class="device soon" aria-disabled="true">
             <span class="dev-ico"><AppIcon name="lock" :size="22" /></span>
             <span class="dev-main">
               <b>电泳检测 / 转化间 / 融合槽</b>
-              <small>Lv4 · 基因型检测 · 转基因 · 原生质体融合（M5 开放）</small>
+              <small>尚未开放</small>
             </span>
           </div>
         </div>
 
         <p class="room-note">
-          室内时间 <b>0.2× 慢放</b>（不是暂停）：培养物随游戏日推进，给你充足时间选材料、调消毒滑条、配液；回浮岛后恢复 ×1。
-          <template v-if="lab.level < LAB_LEVEL_CAP">
-            当前 M4 最高 Lv{{ LAB_LEVEL_CAP }}；Lv3 诱变 / Lv4 检测·转化·融合在 M5 开放。
-          </template>
+          小提示：培养物按游戏时间推进；小田地可把组培苗或种子按单株种下，挑出变异株再留种扩繁。
         </p>
       </section>
 
@@ -191,7 +241,7 @@ const transferIsTrial = computed(() => !!transferPlant.value?.inTrial)
         <div class="side-card tip-card">
           <h4>组培小贴士</h4>
           <p>① 花药培养 → 单倍体苗 n（不育）；加倍槽加倍后 → <b>DH 纯系（100% 纯合）</b>。</p>
-          <p>② 野生一粒小麦 × 山羊草（远缘杂交）→ 幼胚拯救 AB 不育 → 加倍 → <b>AABB 野生二粒</b>（部分不育 35%，自交每代 +15% 稳定）。</p>
+          <p>② 野生一粒小麦 × 山羊草（远缘杂交）→ 幼胚拯救 → 加倍 → <b>AABB 野生二粒</b>（部分不育，自交逐代稳定）。</p>
           <p>③ 消毒太短易污染、太长外植体死；同阶段用对型配方成功率更高。</p>
         </div>
       </aside>
@@ -375,6 +425,41 @@ const transferIsTrial = computed(() => !!transferPlant.value?.inTrial)
 }
 .device:hover {
   filter: brightness(1.03);
+}
+.device.fieldwide {
+  grid-column: 1 / -1;
+}
+.field-beds {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 3px;
+}
+.bed-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.5px solid #a96f35;
+  background: #fff8e8;
+}
+.bed-dot.on {
+  background: #7bc14a;
+  border-color: #3c7d1f;
+}
+.bed-dot.variant {
+  background: #f0a020;
+  border-color: #a35e00;
+}
+.variant-tag {
+  font-style: normal;
+  font-size: 9.5px;
+  font-weight: 900;
+  color: #8a4a00;
+  background: #ffe9b8;
+  border: 1px solid #d9a11a;
+  border-radius: 999px;
+  padding: 1px 6px;
 }
 .device:active {
   transform: translateY(2px);

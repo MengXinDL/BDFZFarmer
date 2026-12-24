@@ -1,11 +1,12 @@
 import { defineStore } from 'pinia'
-import { getMentorLine, type MentorChoice, type MentorLine } from '@/game/config/mentor'
-import type { CellPos } from '@/game/core/state'
+import { getMentorLine, MENTOR_TIP_IDS, type MentorChoice, type MentorLine } from '@/game/config/mentor'
+import { cellKey, neighbors4, type CellPos } from '@/game/core/state'
 import type { GameState } from '@/game/core/state'
-import { findSamplingLabs, type SamplingLabChoice } from '@/game/core/lab'
+import { findSamplingLabs, LAB_BUILD_COST, type SamplingLabChoice } from '@/game/core/lab'
+import { TRIAL_BUILD_COST } from '@/game/core/breed'
 import { useGameStore } from './game'
 
-export type LabStationKey = 'media' | 'bench' | 'shelf' | 'colchicine'
+export type LabStationKey = 'media' | 'bench' | 'shelf' | 'field' | 'colchicine'
 
 export interface ToastItem {
   id: number
@@ -40,20 +41,27 @@ export const useUiStore = defineStore('ui', {
     queue: [] as MentorLine[],
     current: null as CurrentDialogue | null,
     dialogueSerial: 0,
+    mentorTipIndex: 0,
     // 面板
     introOpen: true,
     taskOpen: false,
     settingsOpen: false,
+    /** 种子库（查看批次 / 售卖种子） */
+    seedLibraryOpen: false,
     confirm: null as ConfirmState | null,
     // M2：单株卡（右侧/底部抽屉）与种植选种器
     plantCardId: null as string | null,
-    seedPicker: null as { x: number; y: number; plotIndex?: number } | null,
+    seedPicker: null as { x: number; y: number; plotIndex?: number; bedIndex?: number } | null,
     /** 单株卡关闭后要回到的上一个页面（如从试验田面板打开则关闭后回试验田） */
     plantCardReturn: null as { kind: 'trial'; x: number; y: number; pickedId?: string } | null,
     /** 试验田面板里当前选中的单株（放到 store 里，供单株卡关闭返回时恢复） */
     trialPickedId: null as string | null,
     /** 试验田近景子场景（相机平滑推进详细查看）的田块坐标 */
     trialScene: null as CellPos | null,
+    /** 相机平滑推进目标（由 CameraRig 每帧 lerp；null 表示无目标） */
+    camTarget: null as { x: number; z: number; zoom: number } | null,
+    /** 进入试验田近景前的相机位置，退出时恢复 */
+    trialScenePrevCam: null as { x: number; z: number; zoom: number } | null,
     // M4：实验室室内子场景 / 设备面板 / 培养物详情 / 取材预选株 / 选择接收实验室弹窗
     labScene: null as CellPos | null,
     labStation: null as LabStationKey | null,
@@ -90,13 +98,29 @@ export const useUiStore = defineStore('ui', {
       this.breedHub = false
       this.trialPanel = null
       this.trialPickedId = null
-      this.trialScene = null
+      this.closeTrialScene()
       this.labScene = null
       this.labStation = null
       this.labCultureId = null
       this.labSourcePlantId = null
       this.labTransfer = null
-      useGameStore().onCellSelected(x, y)
+      const game = useGameStore()
+      game.onCellSelected(x, y)
+      if (game.tutorial.mode !== 'guided') {
+        const f = game.fields[cellKey(x, y)]
+        if (f) {
+          if (f.use === 'empty') {
+            const hasLab = neighbors4(x, y).some((n) => game.fields[cellKey(n.x, n.y)]?.use === 'lab')
+            const anyLab = Object.values(game.fields).some((g) => g.use === 'lab')
+            if (!anyLab && Math.floor(game.money) >= LAB_BUILD_COST) this.mentorTip('tip-lab-first')
+            else if (!hasLab && Math.floor(game.money) >= TRIAL_BUILD_COST) this.mentorTip('tip-trial-lab')
+          } else if (f.use === 'lab') {
+            this.mentorTip('tip-lab-enter')
+          } else if (f.use === 'trial') {
+            this.mentorTip('tip-trial-purpose')
+          }
+        }
+      }
     },
     clearSelection() {
       this.selected = null
@@ -106,7 +130,7 @@ export const useUiStore = defineStore('ui', {
       this.breedHub = false
       this.trialPanel = null
       this.trialPickedId = null
-      this.trialScene = null
+      this.closeTrialScene()
       this.labScene = null
       this.labStation = null
       this.labCultureId = null
@@ -216,15 +240,25 @@ export const useUiStore = defineStore('ui', {
       this.current = null
     },
 
+    /** 一次性规则提示：只在非引导阶段、且没看过时播放（lite 模式自动跳过） */
+    mentorTip(id: string, opts: { liteSkip?: boolean } = {}) {
+      const game = useGameStore()
+      if (game.tutorial.mode === 'guided') return
+      if (!getMentorLine(id)) return
+      if (game.dialogue.seen.includes(id)) return
+      if (this.current?.lineId === id || this.queue.some((l) => l.id === id)) return
+      this.playDialogue([id], { liteSkip: opts.liteSkip ?? true })
+    },
+
     replayMentorHint() {
       const game = useGameStore()
       if (game.tutorial.mode === 'guided') {
         this.playDialogue([`guide-${game.tutorial.guideStep}`], { force: true })
-      } else if (game.tutorial.mode === 'task') {
-        this.playDialogue([game.tutorial.tasks.T1 === 'active' ? 'free-idle' : 'free-idle'], { force: true })
-      } else {
-        this.playDialogue(['free-idle'], { force: true })
+        return
       }
+      const idx = this.mentorTipIndex % MENTOR_TIP_IDS.length
+      this.mentorTipIndex = idx + 1
+      this.playDialogue([MENTOR_TIP_IDS[idx]!], { force: true, replaceAll: true })
     },
 
     // ---------- 开场 ----------
@@ -268,12 +302,31 @@ export const useUiStore = defineStore('ui', {
     openPlotPicker(x: number, y: number, plotIndex: number) {
       this.seedPicker = { x, y, plotIndex }
     },
+    openBedPicker(x: number, y: number, bedIndex: number) {
+      this.seedPicker = { x, y, bedIndex }
+    },
     closeSeedPicker() {
       this.seedPicker = null
     },
 
+    openSeedLibrary() {
+      this.seedLibraryOpen = true
+      this.taskOpen = false
+      this.settingsOpen = false
+      this.seedPicker = null
+    },
+    closeSeedLibrary() {
+      this.seedLibraryOpen = false
+    },
+
     // ---------- M3：育种台 / 试验田面板 ----------
     openBreed(plantId: string) {
+      const game = useGameStore()
+      const p = game.plants[plantId]
+      if (p && !p.inTrial && !p.inLabBed) {
+        this.toast('普通农田是生产群体，不能用来育种——到实验室小田地或试验田选品系', 'warn')
+        return
+      }
       this.breedPlantId = plantId
       this.seedPicker = null
     },
@@ -302,7 +355,7 @@ export const useUiStore = defineStore('ui', {
       this.plantCardId = null
       this.plantCardReturn = null
       this.trialPickedId = null
-      this.trialScene = null
+      this.closeTrialScene()
       this.labScene = null
       this.labStation = null
       this.labCultureId = null
@@ -316,6 +369,7 @@ export const useUiStore = defineStore('ui', {
     },
     /** 进入试验田近景详细查看（相机推进子场景） */
     openTrialScene(x: number, y: number) {
+      this.mentorTip('tip-breed-once')
       this.breedPlantId = null
       this.breedHub = false
       this.plantCardId = null
@@ -329,8 +383,17 @@ export const useUiStore = defineStore('ui', {
       this.labSourcePlantId = null
       this.labTransfer = null
       this.trialScene = { x, y }
+      // 相机推进到试验田近景
+      if (!this.trialScenePrevCam) {
+        this.trialScenePrevCam = { x: this.camX, z: this.camZ, zoom: this.zoom }
+      }
+      this.camTarget = { x: x * 2, z: y * 2, zoom: 1.55 }
     },
     closeTrialScene() {
+      if (this.trialScene && this.trialScenePrevCam) {
+        this.camTarget = { ...this.trialScenePrevCam }
+        this.trialScenePrevCam = null
+      }
       this.trialScene = null
     },
 
@@ -343,7 +406,7 @@ export const useUiStore = defineStore('ui', {
       this.plantCardReturn = null
       this.trialPanel = null
       this.trialPickedId = null
-      this.trialScene = null
+      this.closeTrialScene()
       this.seedPicker = null
       this.taskOpen = false
       this.settingsOpen = false
@@ -352,6 +415,7 @@ export const useUiStore = defineStore('ui', {
       this.labStation = opts.station ?? null
       this.labCultureId = null
       this.labSourcePlantId = opts.sourcePlantId ?? null
+      if (!opts.station) this.mentorTip('tip-lab-enter')
     },
     closeLabScene() {
       this.labScene = null
@@ -432,6 +496,7 @@ export const useUiStore = defineStore('ui', {
       this.current = null
       this.taskOpen = false
       this.settingsOpen = false
+      this.seedLibraryOpen = false
       this.confirm = null
       this.plantCardId = null
       this.plantCardReturn = null
@@ -440,12 +505,13 @@ export const useUiStore = defineStore('ui', {
       this.breedHub = false
       this.trialPanel = null
       this.trialPickedId = null
-      this.trialScene = null
+      this.closeTrialScene()
       this.labScene = null
       this.labStation = null
       this.labCultureId = null
       this.labSourcePlantId = null
       this.labTransfer = null
+      this.mentorTipIndex = 0
       this.camX = 0
       this.camZ = 0
       this.zoom = 1

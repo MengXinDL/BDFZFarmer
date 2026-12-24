@@ -158,7 +158,7 @@ function sow(plotIndex: number) {
         </div>
       </div>
       <p class="sub">
-        小区 {{ plantedCount }}/{{ trial.plots.length }} 已播 · 每小区 1 个品系 × 3 株 ·
+        小区 {{ plantedCount }}/{{ trial.plots.length }} 已播 · 每小区 1 个品系（约 1 万株群体）·
         试验田不产经费，只出数据与留种材料
       </p>
 
@@ -172,7 +172,7 @@ function sow(plotIndex: number) {
           <template v-if="plot.plantIds.length">
             <div class="plot-meta">
               纯度 {{ plot.lotId ? game.lots[plot.lotId]?.purity : '?' }}% ·
-              {{ plot.plantIds.length }} 株
+              约 1 万株
             </div>
             <div class="plant-rows">
               <button
@@ -203,10 +203,10 @@ function sow(plotIndex: number) {
 
       <div v-if="allPlants.length" class="chart-wrap">
         <div class="chart-head">
-          <b>单株散点</b>
-          <span>横轴 株高 · 纵轴 测产 ¥/秒 · 点一下选株</span>
+          <b>品系散点</b>
+          <span>横轴 株高 · 纵轴 测产 ¥/秒 · 点一下选小区</span>
         </div>
-        <svg class="scatter" viewBox="0 0 320 150" role="img" aria-label="试验田单株散点图">
+        <svg class="scatter" viewBox="0 0 320 150" role="img" aria-label="试验田品系散点图">
           <rect x="30" y="10" width="280" height="118" rx="8" fill="#fffaf0" stroke="#e7b981" stroke-width="1.5" />
           <line x1="30" y1="128" x2="310" y2="128" stroke="#cba97c" stroke-width="1.2" />
           <line x1="30" y1="10" x2="30" y2="128" stroke="#cba97c" stroke-width="1.2" />
@@ -235,23 +235,23 @@ function sow(plotIndex: number) {
           <span>
             纯度 {{ picked.purity }}% · {{ stageShort(picked) }} {{ Math.floor(picked.growth * 100) }}% ·
             株高 {{ picked.phenotype.height.toFixed(1) }}cm · 测产 ¥{{ fmtRate(picked.phenotype.yieldPerSec) }}/秒 ·
-            种子累积 {{ picked.seedAccum.toFixed(1) }}
+            种子累积 {{ picked.seedAccum.toFixed(1) }} 粒
           </span>
         </div>
         <div class="pk-btns">
-          <button class="farm-btn farm-btn--cream farm-btn--sm" type="button" @click="openCard(picked)">单株卡</button>
+          <button class="farm-btn farm-btn--cream farm-btn--sm" type="button" @click="openCard(picked)">品系详情</button>
           <button
             class="farm-btn farm-btn--green farm-btn--sm"
             type="button"
             :disabled="picked.stage !== 'mature' || !!picked.seedHarvested"
-            :title="picked.stage !== 'mature' ? '成熟后才能留种' : picked.seedHarvested ? '这株已留过种' : '自交留种，新批次入品系库'"
+            :title="picked.stage !== 'mature' ? '成熟后才能留种' : picked.seedHarvested ? '这株已留过种' : '自交留种，新批次入试验田种子池'"
             @click="harvest(picked)"
           >
-            单株留种
+            留种
           </button>
         </div>
       </div>
-      <p v-else-if="allPlants.length" class="tip">点散点或小区里的株号，查看这株的数值并留种。</p>
+      <p v-else-if="allPlants.length" class="tip">点散点或小区，查看该品系的数值并留种。</p>
     </section>
   </div>
 </template>

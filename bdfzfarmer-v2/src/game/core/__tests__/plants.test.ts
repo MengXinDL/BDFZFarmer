@@ -5,9 +5,9 @@ import {
   FIELD_SLOTS,
   FIELD_LODGING_MAX_RISK,
   FIELD_LODGING_SAFE_UNITS,
-  STATION_BUILD_COST,
+  FIELD_LODGING_YIELD_FACTOR,
+  FIELD_LODGING_SEED_FACTOR,
   advanceGame,
-  buildStation,
   computePlantPhenotype,
   fastForwardPlant,
   fieldDensityFactor,
@@ -18,18 +18,28 @@ import {
   fieldPopulation,
   fieldPressureAt,
   fieldSlotIds,
+  harvestGrainValue,
+  harvestOrdinaryPlant,
+  harvestSeedYield,
   outbreakPressureAt,
   plantFromLot,
   plantsPerUnitOf,
   remainingGrowthDays,
   removePlantFromField,
-  stationKnowledgePerSec,
-  stationUpgradeCost,
-  upgradeStation,
+  seedSellPrice,
+  sellLotSeeds,
+  setFieldAutoSow,
+  setFieldSeedRetention,
 } from '@/game/core/plants'
+import {
+  LAB_BUILD_COST,
+  buildLab,
+  upgradeLab,
+  labKnowledgePerSec,
+  labUpgradeCost,
+} from '@/game/core/lab'
 import { makeGenotype } from '@/game/core/genetics'
 import { fastForwardCost } from '@/game/core/time'
-import { rngFor } from '@/game/core/rng'
 
 function fresh(seeds = 3) {
   const s = createInitialState()
@@ -97,7 +107,7 @@ describe('M2 种子批次与种植', () => {
     expect(fieldPlantIds(field)).toHaveLength(0)
   })
 
-  it('同批种子种出的两株个体不同（株高/个体 seed 有差异）且纯度一致', () => {
+  it('普通农田按群体平均：同批同格/跨格的单元无个体差异（只体现品系）', () => {
     const s = fresh(5)
     s.fields['1,0'] = makeField(s.worldSeed, 1, 0)
     const a = plantFromLot(s, 0, 0, 'lot-0')
@@ -105,15 +115,15 @@ describe('M2 种子批次与种植', () => {
     expect(a.ok && b.ok).toBe(true)
     const pa = s.plants[a.plantId!]!
     const pb = s.plants[b.plantId!]!
-    expect(pa.individual.seed).not.toBe(pb.individual.seed)
-    expect(pa.phenotype.height).not.toBe(pb.phenotype.height)
+    expect(pa.individual.seed).toBe(pb.individual.seed)
+    expect(pa.phenotype.height).toBeCloseTo(pb.phenotype.height, 6)
     expect(pa.purity).toBe(100)
     expect(pb.purity).toBe(100)
     expect(pa.phenotype.yieldPerSec).toBeGreaterThan(0)
     expect(pa.phenotype.envFactor.combined).toBeGreaterThan(0.2)
   })
 
-  it('生长推进：进度/阶段前进、产钱、成熟后累积种子', () => {
+  it('生长推进：进度/阶段前进；成熟时一次性收割卖粮（不再按秒给钱）', () => {
     const s = fresh(1)
     const res = plantFromLot(s, 0, 0, 'lot-0')
     const plant = s.plants[res.plantId!]!
@@ -122,18 +132,170 @@ describe('M2 种子批次与种植', () => {
 
     advanceGame(s, 60)
     expect(plant.growth).toBeGreaterThan(0)
-    expect(s.money).toBeGreaterThan(0)
+    // 生长期间不再持续给钱
+    expect(s.money).toBe(0)
+    expect(s.harvestCount ?? 0).toBe(0)
 
-    // 推进到成熟
+    // 推进到成熟：普通农田成熟即自动收割（默认留种率 0 → 全卖粮，田空出）
     const needDays = remainingGrowthDays(plant) + 0.5
     advanceGame(s, needDays * s.gameDaySeconds)
-    expect(plant.stage).toBe('mature')
-    expect(plant.growth).toBe(1)
+    expect(s.plants[plant.id]).toBeUndefined()
+    expect(s.money).toBeGreaterThan(0)
+    expect(s.harvestCount).toBe(1)
+    expect(s.fields['0,0']!.use).toBe('empty')
+  })
 
-    const moneyBefore = s.money
-    advanceGame(s, 30)
-    expect(s.money).toBeGreaterThan(moneyBefore)
-    expect(plant.seedAccum).toBeGreaterThan(0)
+  it('普通农田留种率：成熟收割按比例卖粮/留种；默认自动播种下一季；默认 0 全卖', () => {
+    // 基准：留种率 0（全卖粮，不留种，田空出）
+    const base = fresh(5)
+    const rb = plantFromLot(base, 0, 0, 'lot-0')
+    const pb = base.plants[rb.plantId!]!
+    pb.growth = 1
+    pb.stage = 'mature'
+    pb.phenotype = computePlantPhenotype(base, pb)
+    const expectSale = harvestGrainValue(pb, base.gameDaySeconds)
+    expect(base.fields['0,0']!.seedRetention ?? 0).toBe(0)
+    const r0 = harvestOrdinaryPlant(base, pb.id)!
+    expect(r0.soldMoney).toBeCloseTo(expectSale, 6)
+    expect(base.money).toBeCloseTo(expectSale, 6)
+    expect(r0.seedsRetained).toBe(0)
+    expect(r0.lotIds).toEqual([])
+    expect(base.fields['0,0']!.use).toBe('empty')
+    expect(Object.keys(base.lots)).toHaveLength(1)
+
+    // 空地/试验田不可设置
+    expect(setFieldSeedRetention(base, 1, 0, 0.5).ok).toBe(false)
+
+    // 留种率 50%：卖粮减半，留种默认自动播回本格续下一季
+    const s = fresh(5)
+    const r = plantFromLot(s, 0, 0, 'lot-0')
+    const p = s.plants[r.plantId!]!
+    p.growth = 1
+    p.stage = 'mature'
+    p.phenotype = computePlantPhenotype(s, p)
+    const grainValue = harvestGrainValue(p, s.gameDaySeconds)
+    const totalSeeds = harvestSeedYield(p, s.gameDaySeconds)
+    expect(totalSeeds).toBeGreaterThan(1)
+    const expectRetained = Math.max(1, Math.round(totalSeeds * 0.5))
+    const res = setFieldSeedRetention(s, 0, 0, 0.5)
+    expect(res.ok).toBe(true)
+    expect(s.fields['0,0']!.seedRetention).toBe(0.5)
+    expect(s.fields['0,0']!.autoSow).toBeUndefined() // 缺省即自动播种
+    const hr = harvestOrdinaryPlant(s, p.id)!
+    expect(hr.soldMoney).toBeCloseTo(grainValue * 0.5, 6)
+    expect(s.money).toBeCloseTo(grainValue * 0.5, 6)
+    expect(hr.seedsRetained).toBe(expectRetained)
+    expect(hr.autoSown).toBe(1)
+    // 自动播种：同格出现下一代 1 株
+    const nextIds = fieldPlantIds(s.fields['0,0']!)
+    expect(nextIds).toHaveLength(1)
+    const np = s.plants[nextIds[0]!]!
+    expect(np.generation).toBe(p.generation + 1)
+    expect(np.stage).toBe('seedling')
+    // 留种批次入主库：自动播掉 1 粒，剩余 retained-1 粒
+    const newLots = Object.values(s.lots).filter((l) => l.id !== 'lot-0')
+    expect(newLots).toHaveLength(1)
+    expect(newLots[0]!.origin).toBe('self')
+    expect(newLots[0]!.count).toBe(expectRetained - 1)
+    expect(newLots[0]!.parents).toEqual([p.id, p.id])
+    expect(np.lotId).toBe(newLots[0]!.id)
+
+    // 上限夹紧到 100%：全留种不卖钱；关闭自动播种则留种全入种子库、田空出
+    const s2 = fresh(5)
+    const r2 = plantFromLot(s2, 0, 0, 'lot-0')
+    const p2 = s2.plants[r2.plantId!]!
+    p2.growth = 1
+    p2.stage = 'mature'
+    p2.phenotype = computePlantPhenotype(s2, p2)
+    const total2 = harvestSeedYield(p2, s2.gameDaySeconds)
+    expect(setFieldSeedRetention(s2, 0, 0, 99).retention).toBe(1)
+    expect(setFieldAutoSow(s2, 0, 0, false).ok).toBe(true)
+    const hr2 = harvestOrdinaryPlant(s2, p2.id)!
+    expect(s2.money).toBe(0)
+    expect(hr2.autoSown).toBe(0)
+    expect(s2.fields['0,0']!.use).toBe('empty')
+    const lots2 = Object.values(s2.lots).filter((l) => l.id !== 'lot-0')
+    expect(lots2.reduce((acc, l) => acc + l.count, 0)).toBe(total2)
+  })
+
+  it('留种随机串粉：同田多个品系未去雄会杂交（杂合度/优势高）；同品系自交纯合化掉优势', () => {
+    // 同田两个不同纯合品系：目标株成熟时另一品系还活着 → 随机串粉
+    const s = fresh(10)
+    const altGenotype = makeGenotype(['A'], { GL: [1, 1], COLOR: [1, 1], SH: [1, 1] })
+    s.lots['lot-alt'] = {
+      ...s.lots['lot-0']!,
+      id: 'lot-alt',
+      genotype: altGenotype,
+      purity: 100,
+      count: 5,
+    }
+    const a = plantFromLot(s, 0, 0, 'lot-0')
+    const b = plantFromLot(s, 0, 0, 'lot-alt')
+    expect(a.ok && b.ok).toBe(true)
+    const pa = s.plants[a.plantId!]!
+    const pbb = s.plants[b.plantId!]!
+    setFieldSeedRetention(s, 0, 0, 1)
+    setFieldAutoSow(s, 0, 0, false)
+    // 只让 a 接近成熟，b 仍是幼苗（留在田里当花粉供体）
+    pa.growth = 0.9995
+    pbb.growth = 0
+    advanceGame(s, 60)
+    expect(s.plants[pa.id]).toBeUndefined() // 已收割
+    const crossLots = Object.values(s.lots).filter((l) => l.id !== 'lot-0' && l.id !== 'lot-alt')
+    expect(crossLots.length).toBeGreaterThanOrEqual(1)
+    const crossed = crossLots[0]!
+    expect(crossed.origin).toBe('cross')
+    expect(crossed.parents?.[0]).toBe(pa.id)
+    expect(crossed.parents?.[1]).toBe(pbb.id)
+    expect(crossed.purity).toBeLessThan(100)
+    expect(crossed.generation).toBe(pa.generation + 1)
+
+    // 同品系（单株自交）：杂合 F1 后代纯度上升 → 杂合度下降 → 杂种优势/产量下降
+    const s2 = fresh(10)
+    const f1Genotype = makeGenotype(['A'], { GL: [1, 0], COLOR: [1, 0], SH: [1, 0] })
+    s2.lots['lot-f1'] = {
+      ...s2.lots['lot-0']!,
+      id: 'lot-f1',
+      genotype: f1Genotype,
+      purity: 0,
+      count: 5,
+    }
+    const r = plantFromLot(s2, 0, 0, 'lot-f1')
+    const p = s2.plants[r.plantId!]!
+    const parentPurity = p.purity
+    const parentHeterosis = p.phenotype.heterosisPct
+    expect(parentPurity).toBeLessThan(100)
+    expect(parentHeterosis).toBeGreaterThan(0)
+    setFieldSeedRetention(s2, 0, 0, 1) // 默认自动播种
+    advanceGame(s2, (remainingGrowthDays(p) + 0.5) * s2.gameDaySeconds)
+    const nextIds = fieldPlantIds(s2.fields['0,0']!)
+    expect(nextIds).toHaveLength(1)
+    const np = s2.plants[nextIds[0]!]!
+    expect(np.generation).toBe(p.generation + 1)
+    expect(np.purity).toBeGreaterThan(parentPurity)
+    expect(np.phenotype.heterosisPct).toBeLessThan(parentHeterosis)
+  })
+
+  it('种子可售卖：按纯度单价卖部分/整批；卖完不能再卖', () => {
+    const s = fresh(10)
+    const price = seedSellPrice(s.lots['lot-0']!)
+    expect(price).toBeGreaterThan(0)
+    const m0 = s.money
+    const r1 = sellLotSeeds(s, 'lot-0', 4)
+    expect(r1.ok).toBe(true)
+    expect(r1.seeds).toBe(4)
+    expect(r1.money).toBe(price * 4)
+    expect(s.lots['lot-0']!.count).toBe(6)
+    expect(s.money).toBe(m0 + price * 4)
+    // 全卖
+    const r2 = sellLotSeeds(s, 'lot-0')
+    expect(r2.ok).toBe(true)
+    expect(r2.seeds).toBe(6)
+    expect(s.lots['lot-0']!.count).toBe(0)
+    expect(s.money).toBe(m0 + price * 10)
+    // 卖空后再卖失败
+    expect(sellLotSeeds(s, 'lot-0', 1).ok).toBe(false)
+    expect(sellLotSeeds(s, 'no-such').ok).toBe(false)
   })
 
   it('铲除作物清空格子', () => {
@@ -146,55 +308,57 @@ describe('M2 种子批次与种植', () => {
   })
 })
 
-describe('M2 试验站', () => {
-  it('建造扣费、按等级产知识、升级扣费提产', () => {
+describe('M2 实验室知识产出（原试验站并入）', () => {
+  it('建实验室扣费、按等级产知识、升级扣费提产', () => {
     const s = fresh(0)
     s.money = 100_000
     s.fields['1,0'] = makeField(s.worldSeed, 1, 0)
-    const res = buildStation(s, 1, 0)
+    const res = buildLab(s, 1, 0)
     expect(res.ok).toBe(true)
-    expect(s.money).toBe(100_000 - STATION_BUILD_COST)
-    expect(s.fields['1,0']!.use).toBe('station')
-    expect(s.fields['1,0']!.stationLevel).toBe(1)
+    expect(s.money).toBe(100_000 - LAB_BUILD_COST)
+    expect(s.fields['1,0']!.use).toBe('lab')
+    expect(s.fields['1,0']!.lab!.level).toBe(1)
 
     advanceGame(s, 10)
-    expect(s.knowledge).toBeCloseTo(stationKnowledgePerSec(1) * 10, 4)
+    expect(s.knowledge).toBeCloseTo(labKnowledgePerSec(1) * 10, 4)
 
-    const cost = stationUpgradeCost(1)
+    const cost = labUpgradeCost(1)
     const before = s.money
-    const up = upgradeStation(s, 1, 0)
+    const up = upgradeLab(s, 1, 0)
     expect(up.ok).toBe(true)
     expect(s.money).toBe(before - cost)
-    expect(s.fields['1,0']!.stationLevel).toBe(2)
-    expect(stationKnowledgePerSec(2)).toBeGreaterThan(stationKnowledgePerSec(1))
+    expect(s.fields['1,0']!.lab!.level).toBe(2)
+    expect(labKnowledgePerSec(2)).toBeGreaterThan(labKnowledgePerSec(1))
 
     // 钱不够
     s.money = 0
-    expect(upgradeStation(s, 1, 0).ok).toBe(false)
-    // 已种作物的格子不能建站
-    expect(buildStation(s, 0, 0).ok).toBe(false)
+    expect(upgradeLab(s, 1, 0).ok).toBe(false)
+    // 已种作物的格子不能建实验室
+    expect(buildLab(s, 0, 0).ok).toBe(false)
   })
 
-  it('Lv1 知识产出按新尺度克制（1 游戏日约 5300 知识），离线结算不产知识但照常长株产钱', () => {
+  it('Lv1 知识产出按新尺度克制（1 游戏日约 5300 知识），离线结算不产知识但照常长株收割卖粮', () => {
     const s = fresh(1)
-    // 1 游戏日 = 600s，Lv1 产出约 5333 知识（相对经费仍克制）
-    expect(stationKnowledgePerSec(1) * s.gameDaySeconds).toBeLessThan(6000)
-    expect(stationKnowledgePerSec(1) * s.gameDaySeconds).toBeGreaterThan(4000)
-    expect(stationKnowledgePerSec(1)).toBeCloseTo(80 / 9, 6)
+    // 1 游戏日 = 600s，Lv1 产出约 5333 知识
+    expect(labKnowledgePerSec(1) * s.gameDaySeconds).toBeLessThan(6000)
+    expect(labKnowledgePerSec(1) * s.gameDaySeconds).toBeGreaterThan(4000)
+    expect(labKnowledgePerSec(1)).toBeCloseTo(80 / 9, 6)
 
     s.money = 100_000
     s.fields['1,0'] = makeField(s.worldSeed, 1, 0)
-    buildStation(s, 1, 0)
+    buildLab(s, 1, 0)
     plantFromLot(s, 0, 0, 'lot-0')
 
-    // 离线 4 小时：作物照常推进、产经费，但知识不涨
+    // 离线 4 小时：作物照常成熟收割卖粮，但知识不涨
     const k0 = s.knowledge
     const m0 = s.money
     const summary = advanceGame(s, 4 * 3600, { offline: true })
     expect(s.knowledge).toBe(k0)
     expect(summary.knowledgeGained).toBe(0)
-    expect(s.plants[s.fields['0,0']!.plantId!]!.stage).toBe('mature')
+    expect(summary.harvested).toBeGreaterThanOrEqual(1)
+    expect(summary.moneyGained).toBeGreaterThan(0)
     expect(s.money).toBeGreaterThan(m0)
+    expect(s.fields['0,0']!.use).toBe('empty')
 
     // 在线对照：同样时长知识会累积
     advanceGame(s, 60)
@@ -203,7 +367,7 @@ describe('M2 试验站', () => {
 })
 
 describe('M2 快进与病虫害事件', () => {
-  it('快进按剩余天数收费、可优先用快进券', () => {
+  it('快进按剩余天数收费、可优先用快进券；普通农田快进到成熟即自动收割', () => {
     const s = fresh(2)
     s.money = 100_000
     const res = plantFromLot(s, 0, 0, 'lot-0')
@@ -216,9 +380,11 @@ describe('M2 快进与病虫害事件', () => {
     expect(ff.ok).toBe(true)
     expect(ff.cost).toBe(expectCost)
     expect(ff.usedTicket).toBe(false)
-    expect(plant.stage).toBe('mature')
-
-    // 已成熟不能再快进
+    expect(ff.gain).toBeGreaterThan(0)
+    // 普通农田成熟即收割离场（默认留种率 0 → 全卖粮）
+    expect(s.plants[plant.id]).toBeUndefined()
+    expect(s.fields['0,0']!.use).toBe('empty')
+    // 已收割（找不到这株）不能再快进
     expect(fastForwardPlant(s, plant.id).ok).toBe(false)
 
     // 用券优先
@@ -231,7 +397,8 @@ describe('M2 快进与病虫害事件', () => {
     expect(ff2.ok).toBe(true)
     expect(ff2.usedTicket).toBe(true)
     expect(s.fastForwardTickets).toBe(0)
-    expect(p2.stage).toBe('mature')
+    expect(s.plants[p2.id]).toBeUndefined()
+    expect(ff2.gain).toBeGreaterThan(0)
     expect(s.money).toBeGreaterThanOrEqual(moneyBefore)
   })
 
@@ -354,36 +521,35 @@ describe('普通农田株位、当量与病虫害扩散（v0.20：16 单元/亩�
     expect(fieldPressureAt(s, dense, 'pest')).toBeCloseTo(1, 6)
   })
 
-  it('过密倒伏：≤8 单元风险 0，随密度线性升到 16 单元 32%；倒伏株确定性抽取且产出/产种折减', () => {
+  it('过密倒伏：≤8 单元风险 0，随密度线性升到 16 单元 32%；按期望折减产出/产种（不抽单株）', () => {
     expect(FIELD_LODGING_SAFE_UNITS).toBe(8)
     const s = fresh(40)
-    for (let i = 0; i < 8; i++) plantFromLot(s, 0, 0, 'lot-0')
+    // 先取稀疏（8 单元）基准表型
+    const base = fresh(40)
+    for (let i = 0; i < 8; i++) plantFromLot(base, 0, 0, 'lot-0')
+    const baseRows = fieldPlantIds(base.fields['0,0']!).map((id) => base.plants[id]!.phenotype)
+    expect(fieldLodgingRisk(base.fields['0,0']!)).toBe(0)
+
+    for (let i = 0; i < 16; i++) plantFromLot(s, 0, 0, 'lot-0')
     const f = s.fields['0,0']!
-    expect(fieldLodgingRisk(f)).toBe(0)
-    for (let i = 0; i < 8; i++) plantFromLot(s, 0, 0, 'lot-0')
     expect(fieldLodgingRisk(f)).toBeCloseTo(FIELD_LODGING_MAX_RISK, 6)
-    // 每株按 rngFor(worldSeed,'lodging',plantId) 确定性抽取
-    let lodged = 0
-    for (const id of fieldPlantIds(f)) {
-      const p = s.plants[id]!
-      const expectLodged = rngFor(s.worldSeed, 'lodging', id)() < FIELD_LODGING_MAX_RISK
-      expect(p.phenotype.lodged).toBe(expectLodged)
-      expect(p.phenotype.lodgingRisk).toBeCloseTo(FIELD_LODGING_MAX_RISK, 6)
-      if (p.phenotype.lodged) {
-        lodged += 1
-        expect(p.phenotype.labels).toContain('倒伏')
-        // 同株未倒伏对照：重新用 calcPhenotype 计算基准产出后应约为 0.55 倍
-      }
+    const risk = FIELD_LODGING_MAX_RISK
+    const ids = fieldPlantIds(f)
+    for (let i = 0; i < ids.length; i++) {
+      const p = s.plants[ids[i]!]!
+      expect(p.phenotype.lodged).toBe(false)
+      expect(p.phenotype.lodgingRisk).toBeCloseTo(risk, 6)
+      expect(p.phenotype.labels).not.toContain('倒伏')
+      const ref = baseRows[0]!
+      expect(p.phenotype.yieldPerSec).toBeCloseTo(ref.yieldPerSec * (1 - risk * (1 - FIELD_LODGING_YIELD_FACTOR)), 5)
+      expect(p.phenotype.seedPerSec).toBeCloseTo(ref.seedPerSec * (1 - risk * (1 - FIELD_LODGING_SEED_FACTOR)), 5)
     }
-    expect(lodged).toBeGreaterThan(0)
-    expect(lodged).toBeLessThan(16)
     // 间苗降到 8 单元后风险归零
-    removePlantFromField(s, 0, 0, fieldPlantIds(f).at(-1)!)
+    removePlantFromField(s, 0, 0, ids.at(-1)!)
     expect(fieldLodgingRisk(f)).toBeCloseTo(0.28, 6) // 15 单元
     for (let i = 0; i < 7; i++) removePlantFromField(s, 0, 0, fieldPlantIds(f).at(-1)!)
     expect(fieldPlantIds(f)).toHaveLength(8)
     expect(fieldLodgingRisk(f)).toBe(0)
     expect(Object.values(s.plants).every((p) => !p.phenotype.lodged)).toBe(true)
   })
-
 })

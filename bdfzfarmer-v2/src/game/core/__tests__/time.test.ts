@@ -44,33 +44,32 @@ describe('时间系统', () => {
     expect(gameDaysToRealSeconds(1, 600, 0)).toBe(Infinity)
   })
 
-  it('离线结算：4 小时内全速，之后速率指数减慢（长时间可挂但越来越慢）', () => {
+  it('离线结算：收益折算为 0.1，4 小时后衰减，渐近上限 1.2h', () => {
     const H = 3600
     // 非法/极短
     expect(offlineEffectiveSeconds(0)).toBe(0)
     expect(offlineEffectiveSeconds(-10)).toBe(0)
     expect(offlineEffectiveSeconds(Number.NaN)).toBe(0)
-    // 4h 内 1:1
-    expect(offlineEffectiveSeconds(30)).toBe(30)
-    expect(offlineEffectiveSeconds(OFFLINE_FULL_SPEED_SECONDS)).toBe(OFFLINE_FULL_SPEED_SECONDS)
-    expect(offlineRateFactor(OFFLINE_FULL_SPEED_SECONDS)).toBe(1)
+    // 4h 内按 1:1 再 ×0.1
+    expect(offlineEffectiveSeconds(30)).toBe(3)
+    expect(offlineEffectiveSeconds(OFFLINE_FULL_SPEED_SECONDS)).toBeCloseTo(OFFLINE_FULL_SPEED_SECONDS * 0.1, 6)
+    expect(offlineRateFactor(OFFLINE_FULL_SPEED_SECONDS)).toBeCloseTo(0.1, 6)
     // 超过 4h：继续累计但小于真实时长
     const e8 = offlineEffectiveSeconds(8 * H)
     const e12 = offlineEffectiveSeconds(12 * H)
     const e24 = offlineEffectiveSeconds(24 * H)
     const e72 = offlineEffectiveSeconds(72 * H)
-    expect(e8).toBeGreaterThan(4 * H)
-    expect(e8).toBeLessThan(8 * H)
+    expect(e8).toBeGreaterThan(4 * H * 0.1)
+    expect(e8).toBeLessThan(8 * H * 0.1)
     expect(e12).toBeGreaterThan(e8)
     expect(e24).toBeGreaterThan(e12)
     expect(e72).toBeGreaterThanOrEqual(e24)
-    // 渐近上限 12h，永不封死永不超过
-    expect(OFFLINE_EFFECTIVE_CAP_SECONDS).toBe(12 * H)
+    // 渐近上限 1.2h
+    expect(OFFLINE_EFFECTIVE_CAP_SECONDS).toBeCloseTo(1.2 * H, 6)
     expect(e72).toBeLessThan(OFFLINE_EFFECTIVE_CAP_SECONDS)
     expect(e72).toBeCloseTo(OFFLINE_EFFECTIVE_CAP_SECONDS, -2)
-    // 瞬时速率从 1 逐渐衰减到 0
-    expect(offlineRateFactor(4 * H)).toBeCloseTo(1, 6)
-    expect(offlineRateFactor(8 * H)).toBeCloseTo(Math.exp(-0.5), 6)
+    // 瞬时速率从 0.1 逐渐衰减到 0
+    expect(offlineRateFactor(8 * H)).toBeCloseTo(0.1 * Math.exp(-0.5), 6)
     expect(offlineRateFactor(24 * H)).toBeLessThan(0.1)
     expect(offlineRateFactor(24 * H)).toBeGreaterThan(0)
   })
