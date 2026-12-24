@@ -28,6 +28,9 @@ function oldSave(): GameState {
   for (const id of Object.keys(s.plants)) if (id !== p.id) delete s.plants[id]
   // 试验田：1 块已建 + 小区里 3 株（不该拆成 9/16 株）
   s.fields['1,0'] = makeField(s.worldSeed, 1, 0)
+  // v0.21：试验田需紧邻实验室
+  s.fields['2,0'] = makeField(s.worldSeed, 2, 0)
+  s.fields['2,0']!.use = 'lab'
   expect(buildTrial(s, 1, 0).ok).toBe(true)
   const pr = plantInPlot(s, 1, 0, 0, 'lot-0')
   expect(pr.ok).toBe(true)

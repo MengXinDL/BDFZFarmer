@@ -1,7 +1,11 @@
 import { defineStore } from 'pinia'
 import { getMentorLine, type MentorChoice, type MentorLine } from '@/game/config/mentor'
 import type { CellPos } from '@/game/core/state'
+import type { GameState } from '@/game/core/state'
+import { findSamplingLabs, type SamplingLabChoice } from '@/game/core/lab'
 import { useGameStore } from './game'
+
+export type LabStationKey = 'media' | 'bench' | 'shelf' | 'colchicine'
 
 export interface ToastItem {
   id: number
@@ -50,6 +54,12 @@ export const useUiStore = defineStore('ui', {
     trialPickedId: null as string | null,
     /** 试验田近景子场景（相机平滑推进详细查看）的田块坐标 */
     trialScene: null as CellPos | null,
+    // M4：实验室室内子场景 / 设备面板 / 培养物详情 / 取材预选株 / 选择接收实验室弹窗
+    labScene: null as CellPos | null,
+    labStation: null as LabStationKey | null,
+    labCultureId: null as string | null,
+    labSourcePlantId: null as string | null,
+    labTransfer: null as { plantId: string; targets: SamplingLabChoice[] } | null,
     // M3：育种台（选中单株）/ 试验田面板；breedHub = 从 HUD 打开的育种总览
     breedPlantId: null as string | null,
     breedHub: false,
@@ -81,6 +91,11 @@ export const useUiStore = defineStore('ui', {
       this.trialPanel = null
       this.trialPickedId = null
       this.trialScene = null
+      this.labScene = null
+      this.labStation = null
+      this.labCultureId = null
+      this.labSourcePlantId = null
+      this.labTransfer = null
       useGameStore().onCellSelected(x, y)
     },
     clearSelection() {
@@ -92,6 +107,11 @@ export const useUiStore = defineStore('ui', {
       this.trialPanel = null
       this.trialPickedId = null
       this.trialScene = null
+      this.labScene = null
+      this.labStation = null
+      this.labCultureId = null
+      this.labSourcePlantId = null
+      this.labTransfer = null
     },
     setHover(cell: CellPos | null) {
       if (cell === null && this.hovered === null) return
@@ -266,6 +286,11 @@ export const useUiStore = defineStore('ui', {
       this.plantCardId = null
       this.taskOpen = false
       this.settingsOpen = false
+      this.labScene = null
+      this.labStation = null
+      this.labCultureId = null
+      this.labSourcePlantId = null
+      this.labTransfer = null
     },
     closeBreed() {
       this.breedPlantId = null
@@ -278,6 +303,11 @@ export const useUiStore = defineStore('ui', {
       this.plantCardReturn = null
       this.trialPickedId = null
       this.trialScene = null
+      this.labScene = null
+      this.labStation = null
+      this.labCultureId = null
+      this.labSourcePlantId = null
+      this.labTransfer = null
       this.trialPanel = { x, y }
     },
     closeTrialPanel() {
@@ -293,10 +323,92 @@ export const useUiStore = defineStore('ui', {
       this.trialPanel = null
       this.trialPickedId = null
       this.seedPicker = null
+      this.labScene = null
+      this.labStation = null
+      this.labCultureId = null
+      this.labSourcePlantId = null
+      this.labTransfer = null
       this.trialScene = { x, y }
     },
     closeTrialScene() {
       this.trialScene = null
+    },
+
+    // ---------- M4：实验室室内场景 / 设备面板 ----------
+    /** 进入实验室室内场景（慢放 0.2×）；可预开某个设备面板与取材株 */
+    openLabScene(x: number, y: number, opts: { station?: LabStationKey; sourcePlantId?: string } = {}) {
+      this.breedPlantId = null
+      this.breedHub = false
+      this.plantCardId = null
+      this.plantCardReturn = null
+      this.trialPanel = null
+      this.trialPickedId = null
+      this.trialScene = null
+      this.seedPicker = null
+      this.taskOpen = false
+      this.settingsOpen = false
+      this.labTransfer = null
+      this.labScene = { x, y }
+      this.labStation = opts.station ?? null
+      this.labCultureId = null
+      this.labSourcePlantId = opts.sourcePlantId ?? null
+    },
+    closeLabScene() {
+      this.labScene = null
+      this.labStation = null
+      this.labCultureId = null
+      this.labSourcePlantId = null
+    },
+    openLabStation(key: LabStationKey) {
+      this.labStation = key
+      this.labCultureId = null
+      if (key !== 'bench') this.labSourcePlantId = null
+    },
+    closeLabStation() {
+      this.labStation = null
+      this.labCultureId = null
+      this.labSourcePlantId = null
+    },
+    openLabCulture(cid: string) {
+      this.labCultureId = cid
+      this.labStation = 'shelf'
+    },
+    closeLabCulture() {
+      this.labCultureId = null
+    },
+    clearLabSource() {
+      this.labSourcePlantId = null
+    },
+
+    /**
+     * 单株卡「组培取材」：把植株材料送到相邻/可用实验室。
+     * - 试验田里的植株：只能送往该田四邻的实验室；
+     * - 普通农田植株：可送往任意一座实验室；
+     * - 只有 1 座候选 → 直接进入该实验室超净台并预选此株；多座 → 弹窗让玩家挑。
+     */
+    openLabSampling(plantId: string) {
+      const game = useGameStore()
+      if (!game.plants[plantId]) return
+      const targets = findSamplingLabs(game.$state as GameState, plantId)
+      if (!targets.length) {
+        this.toast('还没有实验室——先在空地建一座实验室 Lv1（¥3.0万）', 'warn')
+        return
+      }
+      if (targets.length === 1) {
+        const t = targets[0]!
+        this.openLabScene(t.x, t.y, { station: 'bench', sourcePlantId: plantId })
+        return
+      }
+      this.labTransfer = { plantId, targets }
+    },
+    chooseLabTransfer(x: number, y: number) {
+      const tr = this.labTransfer
+      if (!tr) return
+      this.labTransfer = null
+      this.openLabScene(x, y, { station: 'bench', sourcePlantId: tr.plantId })
+    },
+    cancelLabTransfer() {
+      this.labTransfer = null
     },
 
     // ---------- 确认弹窗 ----------
@@ -329,6 +441,11 @@ export const useUiStore = defineStore('ui', {
       this.trialPanel = null
       this.trialPickedId = null
       this.trialScene = null
+      this.labScene = null
+      this.labStation = null
+      this.labCultureId = null
+      this.labSourcePlantId = null
+      this.labTransfer = null
       this.camX = 0
       this.camZ = 0
       this.zoom = 1

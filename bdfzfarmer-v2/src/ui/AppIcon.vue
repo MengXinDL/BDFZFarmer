@@ -15,6 +15,7 @@ export type IconName =
   | 'close'
   | 'arrow'
   | 'help'
+  | 'flask'
 
 withDefaults(defineProps<{ name: IconName; size?: number }>(), { size: 24 })
 </script>
@@ -121,6 +122,20 @@ withDefaults(defineProps<{ name: IconName; size?: number }>(), { size: 24 })
     <template v-else-if="name === 'clock'">
       <circle cx="12" cy="12" r="9.4" fill="#fff6dc" stroke="#8a5528" stroke-width="2" />
       <path d="M12 7v5.4l3.6 2.2" fill="none" stroke="#7a4a22" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+    </template>
+
+    <template v-else-if="name === 'flask'">
+      <path d="M9.2 3.4h5.6" stroke="#6b4a8a" stroke-width="2.2" stroke-linecap="round" />
+      <path
+        d="M10.4 3.8v5.1L5.5 17c-.9 1.7.3 3.7 2.2 3.7h8.6c1.9 0 3.1-2 2.2-3.7l-4.9-8.1V3.8z"
+        fill="#e6f6ff"
+        stroke="#5a3b80"
+        stroke-width="1.5"
+        stroke-linejoin="round"
+      />
+      <path d="M8.2 14.6h7.6l2.1 3.4c.2.6-.2 1.2-.8 1.2H6.9c-.6 0-1-.6-.8-1.2z" fill="#7ddc6c" />
+      <circle cx="10.4" cy="13.2" r="0.9" fill="#b8f0ff" />
+      <circle cx="13.6" cy="15.4" r="0.7" fill="#b8f0ff" />
     </template>
 
     <template v-else-if="name === 'close'">

@@ -45,6 +45,8 @@ describe('任务进度 T1（建站 + 第一株成熟）', () => {
     expect(buildTrial(s, 1, 0).ok).toBe(false) // 该格还没解锁
 
     s.fields['1,0'] = { ...s.fields['0,0']!, x: 1, y: 0, use: 'empty', stationLevel: undefined }
+    // 试验田需紧邻实验室：把 (0,0) 当相邻实验室（仅占格判定）
+    s.fields['0,0'] = { ...s.fields['0,0']!, use: 'lab' }
     expect(buildTrial(s, 1, 0).ok).toBe(true)
     let p = taskProgress(s, 'T2')!
     expect(p.steps.map((x) => x.done)).toEqual([true, false, false])

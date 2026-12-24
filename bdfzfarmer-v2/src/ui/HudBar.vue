@@ -99,7 +99,7 @@ function askReset() {
         >
           <span class="res-ico"><AppIcon name="clock" :size="26" /></span>
           <span class="res-body">
-            <em>第 {{ game.gameDay }} 日</em>
+            <em>第 {{ game.gameDay }} 日<span v-if="ui.labScene" class="slow-tag"> · ⏱ 0.2×</span></em>
             <b>×{{ game.userSpeed }}</b>
           </span>
         </button>
@@ -314,6 +314,11 @@ function askReset() {
 }
 .res-clock:active {
   transform: translateY(1px);
+}
+.slow-tag {
+  color: #6a3fd0;
+  font-weight: 900;
+  white-space: nowrap;
 }
 .rate {
   font-style: normal;

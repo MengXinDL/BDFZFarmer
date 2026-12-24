@@ -14,6 +14,7 @@ import {
 } from './genetics'
 import { calcPurity } from './purity'
 import { makeIndividual } from './individual'
+import { POLYPLOID_FERTILITY_GAIN, createEmbryoCulture, hasAdjacentLab } from './lab'
 import { computePlantPhenotype } from './plants'
 import { cellKey } from './state'
 import { STARTER_LOT_ID } from './lots'
@@ -28,6 +29,17 @@ export const CROSS_KNOWLEDGE_COST = 2000
 export const TRIAL_BUILD_COST = 33000
 /** 试验田每小区播种株数 */
 export const TRIAL_PLANTS_PER_PLOT = 3
+
+/**
+ * 部分不育（新合成多倍体）自交/杂交后代的结实率：
+ * 每代 +0.15 直至 1（约 5 代稳定）：0.35 → 0.50 → 0.65 → 0.80 → 0.95 → 1
+ */
+export function nextGenerationFertility(fp: number | undefined): number {
+  const f = fp === undefined || !Number.isFinite(fp) ? 1 : Math.min(1, Math.max(0, fp))
+  if (f >= 1) return 1
+  if (f <= 0) return 0
+  return Math.min(1, Math.round((f + POLYPLOID_FERTILITY_GAIN) * 100) / 100)
+}
 
 /** 试验田等级对应小区数：Lv1 4 / Lv2 8 / Lv3 16 */
 export function trialPlotCount(level: number): number {
@@ -98,6 +110,11 @@ export interface LotHarvestResult {
   lotIds?: string[]
   /** 总粒数 */
   seeds?: number
+  /** 远缘杂交：产出的幼胚培养物（在实验室培养架；需幼胚拯救） */
+  cultureId?: string
+  labX?: number
+  labY?: number
+  embryo?: boolean
 }
 
 /** 稳定的基因型文本 key（用于把同基因型后代合并进同一批次） */
@@ -157,6 +174,8 @@ function pushGroupedLots(
     cytoplasm: Cytoplasm
     transgenes: TransgeneEvent[]
     backgroundRecovery?: number
+    /** 结实率系数（部分不育多倍体 <1；普通批次缺省 1） */
+    fertilityProb?: number
     /** 母本在试验田时：留种只进该试验田独立池，不进主库 */
     trial?: { x: number; y: number; plotIndex: number; pool: TrialPoolLot[] } | null
   },
@@ -183,6 +202,7 @@ function pushGroupedLots(
         generation: meta.generation,
         parents: meta.parents,
         backgroundRecovery: meta.backgroundRecovery,
+        fertilityProb: meta.fertilityProb !== undefined && meta.fertilityProb < 1 ? meta.fertilityProb : undefined,
         purity: calcPurity(genotype),
         origin: meta.origin,
         count,
@@ -205,6 +225,7 @@ function pushGroupedLots(
       generation: meta.generation,
       parents: meta.parents,
       backgroundRecovery: meta.backgroundRecovery,
+      fertilityProb: meta.fertilityProb !== undefined && meta.fertilityProb < 1 ? meta.fertilityProb : undefined,
       purity: calcPurity(genotype),
       origin: meta.origin,
       count,
@@ -247,6 +268,7 @@ export function selfPlantLot(state: GameState, plantId: string): LotHarvestResul
     cytoplasm: plant.cytoplasm,
     transgenes: plant.transgenes,
     backgroundRecovery: plant.backgroundRecovery,
+    fertilityProb: nextGenerationFertility(plant.fertilityProb),
     trial,
   })
   plant.seedHarvested = true
@@ -269,9 +291,6 @@ function crossLots(
   if (father.stage !== 'mature' || father.growth < 1) {
     return { ok: false, reason: '父本还没成熟' }
   }
-  if (mother.speciesId !== father.speciesId) {
-    return { ok: false, reason: '不同物种的远缘杂交需要实验室幼胚拯救（后续里程碑开放）' }
-  }
   if (effectiveFertility(mother.genotype, mother.fertilityProb) <= 0) {
     return { ok: false, reason: '母本倍性不育，不能结种' }
   }
@@ -283,6 +302,18 @@ function crossLots(
       ok: false,
       reason: `知识不够，${kind === 'cross' ? '杂交' : '回交'}需要 ${CROSS_KNOWLEDGE_COST} 知识（还差 ${CROSS_KNOWLEDGE_COST - Math.floor(state.knowledge)}）`,
     }
+  }
+  // 远缘杂交（跨物种）：不结种子，改为在实验室做「幼胚拯救」（需 Lv1 实验室 + 空皿位）
+  if (mother.speciesId !== father.speciesId) {
+    if (kind === 'backcross') {
+      return { ok: false, reason: '回交需要同物种的轮回亲本；远缘杂交请用「杂交」走幼胚拯救' }
+    }
+    const emb = createEmbryoCulture(state, mother, father)
+    if (!emb.ok) return { ok: false, reason: emb.reason }
+    state.knowledge -= CROSS_KNOWLEDGE_COST
+    mother.seedHarvested = true
+    mother.seedAccum = 0
+    return { ok: true, seeds: 0, lotIds: [], cultureId: emb.cultureId, labX: emb.labX, labY: emb.labY, embryo: true }
   }
   const seeds = harvestSeedCount(mother)
   if (seeds <= 0) return { ok: false, reason: '母本结实率太低，没收到种子' }
@@ -310,6 +341,7 @@ function crossLots(
     cytoplasm: mother.cytoplasm,
     transgenes: mother.transgenes,
     backgroundRecovery,
+    fertilityProb: nextGenerationFertility(mother.fertilityProb),
     trial,
   })
   mother.seedHarvested = true
@@ -340,6 +372,10 @@ export function buildTrial(state: GameState, x: number, y: number): TrialBuildRe
   if (!field) return { ok: false, reason: '这块浮岛还没解锁' }
   if (field.use !== 'empty' || field.plantId) {
     return { ok: false, reason: field.use === 'crop' ? '这格已经种了作物' : '这格已经有建筑了' }
+  }
+  // v0.21：试验田需紧邻（上下左右）至少 1 座实验室（组培/检测/取材支撑）
+  if (!hasAdjacentLab(state, x, y)) {
+    return { ok: false, reason: '试验田需紧邻（上下左右）1 座实验室——先在相邻空地建实验室 Lv1' }
   }
   if (Math.floor(state.money) < TRIAL_BUILD_COST) {
     return { ok: false, reason: `经费不够，还差 ¥${TRIAL_BUILD_COST - Math.floor(state.money)}` }

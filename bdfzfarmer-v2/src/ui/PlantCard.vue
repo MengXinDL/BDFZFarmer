@@ -145,6 +145,18 @@ const tags = computed(() => {
       </div>
     </div>
 
+    <div class="pc-actions">
+      <button
+        class="farm-btn farm-btn--green farm-btn--sm pc-lab-btn"
+        type="button"
+        title="把材料送到相邻/可用实验室：花药培养（需生长期 50%~99%）或茎尖快繁"
+        @click="ui.openLabSampling(plant.id)"
+      >
+        <AppIcon name="flask" :size="15" />
+        <span>组培取材 · 送实验室</span>
+      </button>
+    </div>
+
     <div class="pc-foot">
       <span>{{ remainText }}</span>
       <span>基因型未知（需检测揭示）</span>
@@ -166,6 +178,15 @@ const tags = computed(() => {
   padding: 12px 14px 13px;
   border-radius: 20px;
   font-family: var(--font-game);
+}
+.pc-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 10px;
+}
+.pc-lab-btn {
+  flex: 1;
+  justify-content: center;
 }
 .pc-head {
   display: flex;

@@ -133,6 +133,94 @@ export interface TransgeneDef {
 
 export type Cytoplasm = 'N' | 'S'
 
+// ---------- 实验室（M4：组培流程） ----------
+
+/** 培养基配方：愈伤诱导 / 芽分化 / 生根 / 通用 */
+export type MediumRecipe = 'callus' | 'shoot' | 'root' | 'universal'
+
+export interface Medium {
+  base: 'MS'
+  recipe: MediumRecipe
+  /** 2,4-D / NAA mg/L（促愈伤） */
+  auxin: number
+  /** 6-BA mg/L（促芽） */
+  cytokinin: number
+  /** 蔗糖 g/L */
+  sucrose: number
+  /** 琼脂 g/L */
+  agar: number
+}
+
+/** 外植体/培养类型：花药（单倍体）、茎尖快繁（无性系）、幼胚拯救（远缘杂交） */
+export type CultureKind = 'anther' | 'shootTip' | 'embryo'
+
+export type CultureStage =
+  | 'inoculated'
+  | 'callus'
+  | 'shoot'
+  | 'root'
+  | 'plantlet'
+  | 'contaminated'
+  | 'dead'
+
+export type CultureOrigin = SeedLot['origin']
+
+/** 培养皿/瓶：一个皿位一个 Culture（记录来源、基因型、倍性、培养基、阶段、天数、污染） */
+export interface Culture {
+  id: string
+  kind: CultureKind
+  sourcePlantId: string
+  sourceSpeciesId: string
+  /** 展示用来源（如「狗尾草 #p3」「野生一粒 #p5 × 山羊草 #p6」） */
+  sourceLabel: string
+  genotype: Genotype
+  cytoplasm: Cytoplasm
+  transgenes: TransgeneEvent[]
+  fertilityProb: number
+  purity: number
+  purityLocked?: boolean
+  generation: number
+  parents?: [string, string]
+  backgroundRecovery?: number
+  origin: CultureOrigin
+  /** 倍性标签：n=单倍体苗；2n=双单倍体/正常可育；x=多倍体/异源杂种（需加倍） */
+  ploidy: 'n' | '2n' | 'x'
+  /** 已经过秋水仙素加倍成功 */
+  doubled?: boolean
+  medium: Medium
+  stage: CultureStage
+  /** 已培养游戏日 */
+  day: number
+  /** 进入当前阶段时的 day（用于计算剩余时长） */
+  stageAt: number
+  /** 污染风险 0~1（接种消毒质量 + 温度累积） */
+  contamination: number
+  /** 最近一次做「按日污染判定」的整数日 */
+  lastCheckDay: number
+  /** 茎尖快繁（无性系） */
+  clone: boolean
+  /** 来源植株在试验田时记录（用于运送/溯源展示） */
+  inTrial?: boolean
+}
+
+export interface LabLogEntry {
+  day: number
+  text: string
+  tone?: 'info' | 'success' | 'warn'
+}
+
+export interface LabState {
+  level: 1 | 2 | 3 | 4
+  shelves: Culture[]
+  settings: { temp: number; photoperiod: 0 | 12 | 24 }
+  /** 配液台当前选用的培养基配方（接种时按它扣耗材） */
+  recipe: MediumRecipe
+  /** 最近动态（最多保留 10 条） */
+  log?: LabLogEntry[]
+  /** 统计（任务/成就用） */
+  stats: { media: number; inoculated: number; plantlets: number; transplanted: number; doubled: number; embryos: number }
+}
+
 // ---------- 个体差异（每株独有） ----------
 
 export interface MicroEnv {
@@ -199,6 +287,7 @@ export interface SeedLot {
     | 'cross'
     | 'backcross'
     | 'dh'
+    | 'haploid'
     | 'mutagen'
     | 'transgenic'
     | 'fusion'

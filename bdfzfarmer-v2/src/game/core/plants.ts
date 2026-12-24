@@ -7,6 +7,7 @@ import { getSpecies } from '@/game/config/species'
 import { rngFor } from './rng'
 import { fastForwardCost } from './time'
 import { cloneGenotype } from './genetics'
+import { cultureStepAll, type CultureEvent } from './lab'
 import { makeIndividual } from './individual'
 import { calcPhenotype } from './phenotype'
 import { STARTER_LOT_ID } from './lots'
@@ -290,6 +291,7 @@ export function plantFromLot(state: GameState, x: number, y: number, lotId: stri
   if (!field) return { ok: false, reason: '这块浮岛还没解锁' }
   if (field.use === 'station') return { ok: false, reason: '这格已经建了试验站' }
   if (field.use === 'trial') return { ok: false, reason: '这格已经建了试验田' }
+  if (field.use === 'lab') return { ok: false, reason: '这格已经建了实验室' }
   if (field.use !== 'empty' && field.use !== 'crop') return { ok: false, reason: '这格已经被占用了' }
   const slots = fieldSlotIds(field)
   const s = slot === undefined ? slots.indexOf(null) : slot
@@ -462,10 +464,12 @@ export interface TickSummary {
   matured: string[]
   events: Array<{ kind: 'pest' | 'disease'; pressure: number; untilDay: number }>
   ended: Array<'pest' | 'disease'>
+  /** M4：实验室培养架事件（成苗 / 污染 / 褐化死亡） */
+  cultures: CultureEvent[]
 }
 
 function emptySummary(): TickSummary {
-  return { moneyGained: 0, knowledgeGained: 0, matured: [], events: [], ended: [] }
+  return { moneyGained: 0, knowledgeGained: 0, matured: [], events: [], ended: [], cultures: [] }
 }
 
 /** 跨过某个整数游戏日时检查事件过期并确定性 roll 新事件 */
@@ -558,6 +562,9 @@ function applyGrowth(
       }
     }
   }
+  // M4：实验室培养架随游戏时间推进（离线也照常培养，只是不额外产知识）
+  const cultureEvents = cultureStepAll(state, dtDays)
+  if (cultureEvents.length) summary.cultures.push(...cultureEvents)
 }
 
 /**

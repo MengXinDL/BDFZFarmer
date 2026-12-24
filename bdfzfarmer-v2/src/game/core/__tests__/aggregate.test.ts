@@ -4,11 +4,19 @@ import { createInitialState, makeField } from '@/game/core/state'
 import type { GameState } from '@/game/core/state'
 import { plantFromLot } from '@/game/core/plants'
 import { buildTrial, plantInPlot } from '@/game/core/breed'
+import { newLabState } from '@/game/core/lab'
 import { makeGenotype } from '@/game/core/genetics'
 import type { SeedLot } from '@/game/core/types'
 
 function addField(s: GameState, x: number, y: number) {
   s.fields[`${x},${y}`] = makeField(s.worldSeed, x, y, 1)
+}
+
+function addLab(s: GameState, x: number, y: number) {
+  addField(s, x, y)
+  const f = s.fields[`${x},${y}`]!
+  f.use = 'lab'
+  f.lab = newLabState()
 }
 
 function addLot(s: GameState, speciesId: string, count = 20): SeedLot {
@@ -87,25 +95,29 @@ describe('缩略视图聚合（v0.20）', () => {
     s.money = 1_000_000
     s.lots['lot-0']!.count = 50
     addField(s, 1, 0)
+    // 两座实验室：(-1,0) 只邻 (0,0) 试验田；(1,1) 只邻 (1,0) 试验田（试验田需紧邻实验室）
+    addLab(s, -1, 0)
+    addLab(s, 1, 1)
     // (0,0) 试验田
     expect(buildTrial(s, 0, 0).ok).toBe(true)
     expect(plantInPlot(s, 0, 0, 0, 'lot-0').ok).toBe(true)
     // (1,0) 试验田（4 邻接，同作物 → 与 (0,0) 合并；其中 (1,0) 邻实验室）
-    addField(s, 1, 0)
     expect(buildTrial(s, 1, 0).ok).toBe(true)
     expect(plantInPlot(s, 1, 0, 0, 'lot-0').ok).toBe(true)
-    // (1,1) 实验室：不参与聚合，也不单独成框
-    addField(s, 1, 1)
-    s.fields['1,1']!.use = 'lab'
     const aggs = buildAggregates(s)
     expect(aggs).toHaveLength(1)
     const a = aggs[0]!
     expect(a.hasTrial).toBe(true)
     expect(a.cellCount).toBe(2)
     expect(a.speciesIds).toEqual(['foxtail'])
-    // 只有 (1,0) 试验田四邻有实验室 → 一个标志，坐标 = 该试验田中心
-    expect(a.labBadges).toHaveLength(1)
-    expect(a.labBadges[0]).toEqual({ x: 2, z: 0 })
+    // 每块试验田四邻各有实验室 → 各在自己的中心挂 1 个标志
+    expect(a.labBadges).toHaveLength(2)
+    expect(a.labBadges).toEqual(
+      expect.arrayContaining([
+        { x: 0, z: 0 },
+        { x: 2, z: 0 },
+      ]),
+    )
     // 实验室自身不被当作作物聚合
     expect(fieldCropSpecies(s, s.fields['1,1']!)).toEqual([])
   })

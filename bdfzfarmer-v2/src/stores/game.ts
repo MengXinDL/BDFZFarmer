@@ -35,10 +35,29 @@ import {
   type PlantResult,
 } from '@/game/core/plants'
 import { getSpecies } from '@/game/config/species'
+import { SCENE_TIME_SCALE, OFFLINE_FULL_SPEED_SECONDS, offlineEffectiveSeconds } from '@/game/core/time'
 import {
-  OFFLINE_FULL_SPEED_SECONDS,
-  offlineEffectiveSeconds,
-} from '@/game/core/time'
+  buildLab as buildLabCore,
+  upgradeLab as upgradeLabCore,
+  setLabRecipe as setLabRecipeCore,
+  setLabSettings as setLabSettingsCore,
+  inoculateCulture,
+  changeCultureMedium,
+  fastForwardCulture as fastForwardCultureCore,
+  discardCulture,
+  colchicineCulture,
+  transplantCulture as transplantCultureCore,
+  STAGE_LABEL,
+  RECIPES,
+  type ColchicineResult,
+  type FastForwardCultureResult,
+  type InoculateOptions,
+  type InoculateResult,
+  type LabActionResult,
+  type LabBuildResult,
+  type TransplantResult,
+  type TransplantTarget,
+} from '@/game/core/lab'
 import { NEXT_TASK, TASK_REWARDS, taskProgress } from '@/game/core/tasks'
 import {
   backcrossPlantLots,
@@ -55,6 +74,7 @@ import {
   plotLabel,
 } from '@/game/core/breed'
 import type { TaskId } from '@/game/core/state'
+import type { MediumRecipe } from '@/game/core/types'
 import { useUiStore } from './ui'
 import { fmtAmount } from '@/game/config/format'
 
@@ -62,6 +82,10 @@ function formatSpan(seconds: number): string {
   if (seconds < 60) return `${Math.round(seconds)} 秒`
   if (seconds < 3600) return `${Math.round(seconds / 60)} 分钟`
   return `${(seconds / 3600).toFixed(1)} 小时`
+}
+
+function recipeName(recipe: keyof typeof RECIPES): string {
+  return RECIPES[recipe]?.name ?? recipe
 }
 
 export const useGameStore = defineStore('game', {
@@ -444,6 +468,14 @@ export const useGameStore = defineStore('game', {
       const res = crossPlantLots(this.$state as GameState, motherId, fatherId)
       if (res.ok) {
         const ui = useUiStore()
+        if (res.embryo) {
+          ui.toast(
+            `远缘杂交：幼胚已送入 (${res.labX},${res.labY}) 实验室培养架（幼胚拯救 #${res.cultureId}）· 进实验室继续`,
+            'success',
+          )
+          this.persist()
+          return res
+        }
         const variants = res.lotIds?.length ?? 0
         const inTrial = !!this.plants[motherId]?.inTrial
         ui.toast(
@@ -539,6 +571,131 @@ export const useGameStore = defineStore('game', {
       return res
     },
 
+    // ---------- M4：实验室 I（Lv1 组培 / Lv2 加倍槽） ----------
+    buildLab(x: number, y: number): LabBuildResult {
+      if (this.tutorial.mode === 'guided') {
+        return { ok: false, reason: `先完成当前引导步骤：${this.guideDef.title}` }
+      }
+      const res = buildLabCore(this.$state as GameState, x, y)
+      if (res.ok) {
+        useUiStore().toast('实验室 Lv1 建好了 · 点击「进入实验室」开始组培', 'success')
+        this.persist()
+      }
+      return res
+    },
+
+    upgradeLab(x: number, y: number): LabBuildResult {
+      if (this.tutorial.mode === 'guided') {
+        return { ok: false, reason: `先完成当前引导步骤：${this.guideDef.title}` }
+      }
+      const res = upgradeLabCore(this.$state as GameState, x, y)
+      if (res.ok) {
+        const level = this.fields[cellKey(x, y)]?.lab?.level ?? 2
+        useUiStore().toast(
+          level >= 2 ? `实验室升到 Lv${level} · 秋水仙素加倍槽启用、皿位扩到 12` : `实验室升到 Lv${level}`,
+          'success',
+        )
+        this.persist()
+      }
+      return res
+    },
+
+    setLabRecipe(x: number, y: number, recipe: MediumRecipe): LabActionResult {
+      const res = setLabRecipeCore(this.$state as GameState, x, y, recipe)
+      if (res.ok) {
+        useUiStore().toast(`配液台：已选用 ${recipeName(recipe)} 培养基（接种时按配方扣耗材）`, 'info')
+        this.persist()
+      }
+      return res
+    },
+
+    setLabSettings(x: number, y: number, patch: { temp?: number; photoperiod?: 0 | 12 | 24 }): LabActionResult {
+      const res = setLabSettingsCore(this.$state as GameState, x, y, patch)
+      if (res.ok) this.persist()
+      return res
+    },
+
+    inoculate(x: number, y: number, sourcePlantId: string, kind: 'anther' | 'shootTip', opts: InoculateOptions): InoculateResult {
+      if (this.tutorial.mode === 'guided') {
+        return { ok: false, reason: '引导完成后才能在实验室做组培' }
+      }
+      const res = inoculateCulture(this.$state as GameState, x, y, sourcePlantId, kind, opts)
+      if (res.ok) {
+        const ui = useUiStore()
+        if (res.dead) {
+          ui.toast(`接种 #${res.cultureId}：消毒过度，外植体死亡（可清理皿位重来）`, 'warn')
+        } else {
+          ui.toast(
+            `接种成功 #${res.cultureId} · 占 1 个皿位（初始污染风险 ${Math.round((res.contamination ?? 0) * 100)}%）`,
+            'success',
+          )
+        }
+        this.persist()
+      }
+      return res
+    },
+
+    changeCultureMedium(x: number, y: number, cid: string, recipe: MediumRecipe): LabActionResult {
+      const res = changeCultureMedium(this.$state as GameState, x, y, cid, recipe)
+      if (res.ok) {
+        useUiStore().toast(`#${cid} 已转接 ${recipeName(recipe)} 培养基${res.cost ? `（-¥${res.cost}）` : ''}`, 'info')
+        this.persist()
+      }
+      return res
+    },
+
+    fastForwardCulture(x: number, y: number, cid: string): FastForwardCultureResult {
+      const res = fastForwardCultureCore(this.$state as GameState, x, y, cid)
+      if (res.ok) {
+        const ui = useUiStore()
+        const how = res.usedTicket ? '用券' : `-¥${fmtAmount(res.cost ?? 0)}`
+        if (res.plantlet) ui.toast(`#${cid} 成苗了（${how}）· 可移栽`, 'success')
+        else if (res.dead) ui.toast(`#${cid} 快进到${STAGE_LABEL[res.stage ?? 'dead']}：褐化死亡（${how}）`, 'warn')
+        else if (res.contaminated) ui.toast(`#${cid} 快进到${STAGE_LABEL[res.stage ?? 'contaminated']}：污染了（${how}）`, 'warn')
+        else ui.toast(`#${cid} 快进到「${STAGE_LABEL[res.stage ?? 'inoculated']}」（${how}）`, 'info')
+        this.persist()
+      }
+      return res
+    },
+
+    discardCulture(x: number, y: number, cid: string): LabActionResult {
+      const res = discardCulture(this.$state as GameState, x, y, cid)
+      if (res.ok) {
+        useUiStore().toast(`已清理培养皿 #${cid}`, 'info')
+        this.persist()
+      }
+      return res
+    },
+
+    colchicine(x: number, y: number, cid: string, conc: number, hours: number): ColchicineResult {
+      if (this.tutorial.mode === 'guided') {
+        return { ok: false, reason: '引导完成后才能在实验室做加倍' }
+      }
+      const res = colchicineCulture(this.$state as GameState, x, y, cid, conc, hours)
+      if (res.ok) {
+        const ui = useUiStore()
+        if (res.status === 'doubled') {
+          if (res.dh) ui.toast(`#${cid} 加倍成功 · DH 苗（100% 纯合）· 成苗后可移栽`, 'success')
+          else ui.toast(`#${cid} 加倍成功 · 异源多倍体（部分不育 35%，自交逐代稳定）`, 'success')
+        } else if (res.status === 'dead') {
+          ui.toast(`#${cid} 秋水仙素处理：苗死亡`, 'warn')
+        } else {
+          ui.toast(`#${cid} 未加倍（存活，可再试）；试剂已消耗`, 'info')
+        }
+        this.persist()
+      }
+      return res
+    },
+
+    transplantCulture(x: number, y: number, cid: string, target: TransplantTarget): TransplantResult {
+      const res = transplantCultureCore(this.$state as GameState, x, y, cid, target)
+      if (res.ok) {
+        useUiStore().toast(`移栽成功：${res.name} → (${target.x},${target.y})`, 'success')
+        this.persist()
+      }
+      return res
+    },
+
     // ---------- M2：时间推进 ----------
     tick(now = Date.now()): void {
       const last = this.lastTickAt || now
@@ -546,9 +703,16 @@ export const useGameStore = defineStore('game', {
       if (!this.tutorial.introDone) return
       const dtReal = Math.min(5, Math.max(0, (now - last) / 1000))
       if (dtReal <= 0) return
-      const summary = advanceGame(this.$state as GameState, dtReal * this.userSpeed)
+      const ui = useUiStore()
+      // M4：进入实验室室内场景自动 0.2× 慢放（不暂停；返回浮岛恢复 ×1）
+      const sceneScale = ui.labScene ? SCENE_TIME_SCALE.lab : 1
+      const summary = advanceGame(this.$state as GameState, dtReal * this.userSpeed * sceneScale)
+      if (summary.cultures?.length) {
+        for (const ev of summary.cultures.slice(0, 3)) {
+          ui.toast(ev.label, ev.kind === 'plantlet' ? 'success' : 'warn')
+        }
+      }
       if (summary.events.length) {
-        const ui = useUiStore()
         for (const ev of summary.events) {
           ui.toast(
             ev.kind === 'pest'
@@ -562,7 +726,7 @@ export const useGameStore = defineStore('game', {
         const first = this.plants[summary.matured[0]!]
         if (first) {
           const sp = getSpecies(first.speciesId)
-          useUiStore().toast(`${sp.name}成熟了 · 选中它按「单株」查看`, 'success')
+          ui.toast(`${sp.name}成熟了 · 选中它按「单株」查看`, 'success')
         }
       }
     },

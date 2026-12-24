@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useGameStore } from '@/stores/game'
 import { useUiStore } from '@/stores/ui'
-import { cellInfo, cellKey } from '@/game/core/state'
+import { cellInfo, cellKey, neighbors4 } from '@/game/core/state'
 import {
   FIELD_SLOTS,
   STATION_BUILD_COST,
@@ -15,6 +15,13 @@ import {
   stationKnowledgePerSec,
   stationUpgradeCost,
 } from '@/game/core/plants'
+import {
+  LAB_BUILD_COST,
+  LAB_LEVEL_CAP,
+  hasAdjacentLab,
+  labShelfCapacity,
+  labUpgradeCost,
+} from '@/game/core/lab'
 import { fmtAmount, fmtRate } from '@/game/config/format'
 import { fastForwardCost } from '@/game/core/time'
 import {
@@ -122,10 +129,42 @@ const trialBlock = computed(() => {
   if (guided.value) return `先完成当前引导步骤：${game.guideDef.title}`
   const f = field.value
   if (!f || f.use !== 'empty') return ''
+  if (!hasAdjacentLab(game, f.x, f.y)) return '试验田需紧邻（上下左右）1 座实验室'
   if (Math.floor(game.money) < TRIAL_BUILD_COST) {
     return `经费不够，还差 ¥${fmtAmount(TRIAL_BUILD_COST - Math.floor(game.money))}`
   }
   return ''
+})
+
+// ---------- 实验室（M4） ----------
+const labBlock = computed(() => {
+  if (guided.value) return `先完成当前引导步骤：${game.guideDef.title}`
+  const f = field.value
+  if (!f || f.use !== 'empty') return ''
+  if (Math.floor(game.money) < LAB_BUILD_COST) {
+    return `经费不够，还差 ¥${fmtAmount(LAB_BUILD_COST - Math.floor(game.money))}`
+  }
+  return ''
+})
+
+const labInfo = computed(() => {
+  const f = field.value
+  if (!f || f.use !== 'lab' || !f.lab) return null
+  const lab = f.lab
+  const cap = labShelfCapacity(lab.level)
+  const upCost = labUpgradeCost(lab.level)
+  let upReason = ''
+  if (guided.value) upReason = `先完成当前引导步骤：${game.guideDef.title}`
+  else if (lab.level >= LAB_LEVEL_CAP) upReason = `Lv${lab.level + 1} 设备（诱变/检测/转化/融合）将在后续里程碑 M5 开放`
+  else if (Math.floor(game.money) < upCost) upReason = `经费不够，还差 ¥${fmtAmount(upCost - Math.floor(game.money))}`
+  const plantlets = lab.shelves.filter((c) => c.stage === 'plantlet').length
+  return { lab, cap, upCost, upReason, plantlets, active: lab.shelves.length - plantlets }
+})
+
+const adjacentLabs = computed(() => {
+  const f = field.value
+  if (!f) return 0
+  return neighbors4(f.x, f.y).filter((n) => game.fields[cellKey(n.x, n.y)]?.use === 'lab').length
 })
 
 // ---------- 作物 ----------
@@ -267,6 +306,25 @@ function openTrialScene() {
   if (s) ui.openTrialScene(s.x, s.y)
 }
 
+function buildLab() {
+  const s = selected.value
+  if (!s) return
+  const res = game.buildLab(s.x, s.y)
+  if (!res.ok) ui.toast(res.reason ?? '建不了实验室', 'warn')
+}
+
+function upgradeLab() {
+  const s = selected.value
+  if (!s) return
+  const res = game.upgradeLab(s.x, s.y)
+  if (!res.ok) ui.toast(res.reason ?? '升级失败', 'warn')
+}
+
+function openLab() {
+  const s = selected.value
+  if (s) ui.openLabScene(s.x, s.y)
+}
+
 function fastForward() {
   const s = selected.value
   if (!s || !plants.value.length || ffInfo.value.disabled) return
@@ -302,7 +360,7 @@ function colorHex(landType: number): string {
 </script>
 
 <template>
-  <div ref="wrapRef" class="action-wrap" :class="{ 'has-panel': !!selected, 'has-folds': foldsVisible }">
+  <div v-if="!ui.labScene" ref="wrapRef" class="action-wrap" :class="{ 'has-panel': !!selected, 'has-folds': foldsVisible }">
     <div v-if="!selected" class="hint-pill">
       <span class="hint-ico"><AppIcon name="sprout" :size="18" /></span>
       <span>拖动平移 · 双指/滚轮缩放 · 点按浮岛、作物或云中虚影</span>
@@ -329,7 +387,9 @@ function colorHex(landType: number): string {
           </div>
           <div v-if="plantBlock" class="blocked">{{ plantBlock }}</div>
           <div v-else-if="stationBlock" class="blocked">{{ stationBlock }}</div>
-          <div v-else class="line3">种植作物或建试验站（一格只能选一样）</div>
+          <div v-else-if="trialBlock" class="blocked">{{ trialBlock }}</div>
+          <div v-else-if="labBlock" class="blocked">{{ labBlock }}</div>
+          <div v-else class="line3">种植作物，或建试验站 / 试验田 / 实验室（一格只能选一样）</div>
         </div>
         <div class="btns">
           <button
@@ -356,11 +416,21 @@ function colorHex(landType: number): string {
             class="farm-btn farm-btn--cream"
             type="button"
             :disabled="!!trialBlock"
-            :title="trialBlock || '建试验田（品比 / 单株选择 / 留种）'"
+            :title="trialBlock || '建试验田（品比 / 单株选择 / 留种；需紧邻实验室）'"
             @click="buildTrial"
           >
             <span>试验田</span>
             <span class="price">¥{{ fmtAmount(TRIAL_BUILD_COST) }}</span>
+          </button>
+          <button
+            class="farm-btn farm-btn--cream"
+            type="button"
+            :disabled="!!labBlock"
+            :title="labBlock || '建实验室（配液台 / 超净台 / 培养架；升级解锁加倍槽）'"
+            @click="buildLab"
+          >
+            <span>实验室</span>
+            <span class="price">¥{{ fmtAmount(LAB_BUILD_COST) }}</span>
           </button>
         </div>
       </template>
@@ -454,6 +524,8 @@ function colorHex(landType: number): string {
             <span>小区 {{ trialPlots.length }} 个（Lv{{ trialLevel + 1 }} → {{ trialPlotCount(trialLevel + 1) }} 个）</span>
             <span class="dot-sep">·</span>
             <span>不产经费，只出数据与种子</span>
+            <span class="dot-sep">·</span>
+            <span>相邻实验室 {{ adjacentLabs }} 座</span>
           </div>
           <div v-if="trialUpgradeInfo.reason" class="blocked">{{ trialUpgradeInfo.reason }}</div>
           <div v-else class="line3">「详细查看」进近景拖拽育种；「小区」看散点/播种/单株留种</div>
@@ -475,6 +547,41 @@ function colorHex(landType: number): string {
             <span>升级</span>
             <span class="price">¥{{ fmtAmount(trialUpgradeInfo.cost) }}</span>
           </button>
+        </div>
+      </template>
+
+      <!-- 实验室（M4） -->
+      <template v-else-if="labInfo">
+        <div class="action-badge action-badge--green"><AppIcon name="flask" :size="26" /></div>
+        <div class="info">
+          <div class="line1">
+            <span class="tag tag-station">实验室 Lv{{ labInfo.lab.level }}</span>
+            <b class="coord">({{ field.x }}, {{ field.y }})</b>
+            <span class="purity is-near">培养架 {{ labInfo.lab.shelves.length }}/{{ labInfo.cap }}</span>
+          </div>
+          <div class="line2">
+            <span>设备：配液台 / 超净台 / 培养架{{ labInfo.lab.level >= 2 ? ' / 加倍槽' : '' }}</span>
+            <span class="dot-sep">·</span>
+            <span>成苗 {{ labInfo.plantlets }} 皿可移栽</span>
+          </div>
+          <div v-if="labInfo.upReason" class="blocked">{{ labInfo.upReason }}</div>
+          <div v-else class="line3">进入室内做组培（自动 0.2× 慢放，可快进培养）</div>
+        </div>
+        <div class="btns">
+          <button class="farm-btn farm-btn--green" type="button" title="进入实验室室内：配液台 / 超净台 / 培养架 / 加倍槽" @click="openLab">
+            <span>进入实验室</span>
+          </button>
+          <button
+            class="farm-btn"
+            type="button"
+            :disabled="!!labInfo.upReason"
+            :title="labInfo.upReason"
+            @click="upgradeLab"
+          >
+            <span>升级</span>
+            <span class="price">¥{{ fmtAmount(labInfo.upCost) }}</span>
+          </button>
+          <button class="farm-btn farm-btn--cream" type="button" @click="cancel">取消</button>
         </div>
       </template>
 

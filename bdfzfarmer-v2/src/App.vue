@@ -15,6 +15,7 @@ import SeedPicker from '@/ui/SeedPicker.vue'
 import BreedingPanel from '@/ui/BreedingPanel.vue'
 import TrialPanel from '@/ui/TrialPanel.vue'
 import TrialScene from '@/ui/TrialScene.vue'
+import LabScene from '@/ui/LabScene.vue'
 import Toasts from '@/ui/Toasts.vue'
 
 const game = useGameStore()
@@ -36,6 +37,19 @@ function onKeydown(e: KeyboardEvent) {
     }
     if (ui.breedPlantId || ui.breedHub) {
       ui.closeBreed()
+      return
+    }
+    if (ui.labTransfer) {
+      ui.cancelLabTransfer()
+      return
+    }
+    if (ui.labScene && ui.labStation) {
+      if (ui.labCultureId) ui.closeLabCulture()
+      else ui.closeLabStation()
+      return
+    }
+    if (ui.labScene) {
+      ui.closeLabScene()
       return
     }
     if (ui.trialScene) {
@@ -95,6 +109,7 @@ onBeforeUnmount(() => {
     <BreedingPanel />
     <TrialPanel />
     <TrialScene />
+    <LabScene />
     <SeedPicker />
     <MentorDialogue />
     <Toasts />

@@ -15,6 +15,7 @@ import GuideRing from './GuideRing.vue'
 import CropMesh from './CropMesh.vue'
 import StationMesh from './StationMesh.vue'
 import TrialMesh from './TrialMesh.vue'
+import LabMesh from './LabMesh.vue'
 import AggregateLayer from './AggregateLayer.vue'
 import { trialPlantOffset } from '@/game/core/breed'
 import { AGGREGATE_ZOOM } from '@/game/core/aggregate'
@@ -95,6 +96,7 @@ const ownedSelected = computed(() => {
         </template>
         <StationMesh v-else-if="f.use === 'station'" :x="f.x" :y="f.y" :level="f.stationLevel ?? 1" />
         <TrialMesh v-else-if="f.use === 'trial' && f.trial" :x="f.x" :y="f.y" :plots="f.trial.plots" />
+        <LabMesh v-else-if="f.use === 'lab'" :x="f.x" :y="f.y" :level="f.lab?.level ?? 1" />
       </template>
 
       <!-- M3：试验田小区作物 -->

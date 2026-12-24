@@ -63,6 +63,8 @@ function fresh(): GameState {
   addField(s, 2, 0)
   addField(s, 3, 0)
   addField(s, 4, 0)
+  // (0,0) 旁边放一座实验室：试验田需紧邻实验室（v0.21）
+  s.fields['-1,0'] = { ...makeField(s.worldSeed, -1, 0, 1), use: 'lab' }
   return s
 }
 

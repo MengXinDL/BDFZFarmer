@@ -7,7 +7,7 @@ import { getPosMoisture, getPosTemperature } from './noise'
 import { landPriceFactor, unlockCost } from './price'
 import { LAND_INFOS } from '@/game/config/landInfo'
 import type { ILandInfo, LandTypes } from './landTypes'
-import type { OutbreakState, PlantState, SeedLot, TrialState } from './types'
+import type { LabState, OutbreakState, PlantState, SeedLot, TrialState } from './types'
 import { GUIDE_STEPS, GUIDE_TOTAL_REWARD, type GuideStepId, type Reward } from '@/game/config/guide'
 import { makeWildFoxtailLot, STARTER_LOT_ID } from './lots'
 
@@ -46,6 +46,8 @@ export interface FieldState {
   stationLevel?: number
   /** use==='trial' 时试验田（小区/等级） */
   trial?: TrialState
+  /** use==='lab' 时实验室（等级/培养架/设备设置；M4） */
+  lab?: LabState
   /** 购地时间（Date.now），用于“啪”弹出动画；初始主岛为 0 */
   unlockedAt: number
 }

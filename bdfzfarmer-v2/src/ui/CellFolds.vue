@@ -6,7 +6,7 @@
 import { computed, onBeforeUnmount, reactive, ref } from 'vue'
 import { useGameStore } from '@/stores/game'
 import { useUiStore } from '@/stores/ui'
-import { cellInfo, cellKey } from '@/game/core/state'
+import { cellInfo, cellKey, neighbors4 } from '@/game/core/state'
 import { getSpecies } from '@/game/config/species'
 import {
   FIELD_LODGING_SAFE_UNITS,
@@ -29,6 +29,14 @@ import { cropIconOf } from '@/game/config/cropIcons'
 import { fmtAmount, fmtRate } from '@/game/config/format'
 import type { PlantState } from '@/game/core/types'
 import { trialUpgradeCost } from '@/game/core/breed'
+import {
+  KIND_SHORT,
+  LAB_LEVEL_CAP,
+  RECIPES,
+  STAGE_LABEL,
+  labShelfCapacity,
+  labUpgradeCost,
+} from '@/game/core/lab'
 import { LAND_INFOS } from '@/game/config/landInfo'
 import type { ILandInfo } from '@/game/core/landTypes'
 import AppIcon from './AppIcon.vue'
@@ -36,7 +44,7 @@ import AppIcon from './AppIcon.vue'
 const game = useGameStore()
 const ui = useUiStore()
 
-type FoldKey = 'cell' | 'crop' | 'station' | 'trial' | 'ghost'
+type FoldKey = 'cell' | 'crop' | 'station' | 'trial' | 'lab' | 'ghost'
 // 桌面端默认展开；手机/矮屏默认折叠成标题行，避免一选中就盖住浮岛
 const mq =
   typeof window !== 'undefined'
@@ -56,6 +64,7 @@ const folds = reactive<Record<FoldKey, boolean>>({
   crop: !compact,
   station: !compact,
   trial: !compact,
+  lab: !compact,
   ghost: !compact,
 })
 function toggle(k: FoldKey) {
@@ -75,7 +84,8 @@ const blocked = computed(
     !!ui.breedPlantId ||
     ui.breedHub ||
     !!ui.trialPanel ||
-    !!ui.trialScene,
+    !!ui.trialScene ||
+    !!ui.labScene
 )
 const field = computed(() => (sel.value ? game.fields[cellKey(sel.value.x, sel.value.y)] : undefined))
 const info = computed(() => (sel.value ? cellInfo(game, sel.value.x, sel.value.y) : null))
@@ -211,6 +221,28 @@ const plotSummary = computed(() => {
       purity: lot?.purity ?? game.plants[firstPid ?? '']?.purity,
     }
   })
+})
+
+// ---------- 实验室（M4） ----------
+const lab = computed(() => (field.value?.use === 'lab' ? field.value.lab : undefined))
+const labCap = computed(() => (lab.value ? labShelfCapacity(lab.value.level) : 0))
+const labUpCost = computed(() => (lab.value ? labUpgradeCost(lab.value.level) : 0))
+const labShelfSummary = computed(() =>
+  (lab.value?.shelves ?? []).map((c) => ({
+    id: c.id,
+    kind: KIND_SHORT[c.kind],
+    stage: STAGE_LABEL[c.stage],
+    day: Math.floor(c.day * 10) / 10,
+    recipe: RECIPES[c.medium.recipe].short,
+    ploidy: c.ploidy,
+    done: c.stage === 'plantlet',
+    bad: c.stage === 'dead' || c.stage === 'contaminated',
+  })),
+)
+const adjacentLabCount = computed(() => {
+  const f = field.value
+  if (!f) return 0
+  return neighbors4(f.x, f.y).filter((n) => game.fields[cellKey(n.x, n.y)]?.use === 'lab').length
 })
 
 const useLabel = computed(() => {
@@ -480,6 +512,57 @@ function fmtDays(sec: number): string {
       </div>
     </section>
 
+    <!-- 实验室（M4） -->
+    <section v-if="field?.use === 'lab' && lab" class="fold" :class="{ open: folds.lab }">
+      <button
+        class="fold-head"
+        type="button"
+        :aria-expanded="folds.lab"
+        aria-controls="fold-lab"
+        @click="toggle('lab')"
+      >
+        <span class="fold-ico"><AppIcon name="flask" :size="14" /></span>
+        <span class="fold-t">实验室</span>
+        <span class="fold-s">Lv{{ lab.level }} · 培养架 {{ lab.shelves.length }}/{{ labCap }}</span>
+        <span class="fold-arrow" :class="{ closed: !folds.lab }">▾</span>
+      </button>
+      <div v-if="folds.lab" id="fold-lab" class="fold-body">
+        <div class="kvs">
+          <div><em>等级</em><b>Lv{{ lab.level }}（M4 上限 Lv{{ LAB_LEVEL_CAP }}）</b></div>
+          <div><em>设备</em><b>{{ lab.level >= 2 ? '配液台 / 超净台 / 培养架 / 加倍槽' : '配液台 / 超净台 / 培养架' }}</b></div>
+          <div><em>培养架皿位</em><b>{{ lab.shelves.length }}/{{ labCap }}（Lv1 8 · Lv2 12）</b></div>
+          <div><em>当前培养基</em><b>{{ RECIPES[lab.recipe].name }}（¥{{ RECIPES[lab.recipe].cost }}/皿）</b></div>
+          <div><em>培养温度 / 光照</em><b>{{ lab.settings.temp }}℃ · {{ lab.settings.photoperiod === 0 ? '暗培养' : lab.settings.photoperiod + 'h 光' }}</b></div>
+          <div>
+            <em>{{ lab.level >= LAB_LEVEL_CAP ? '升级' : '升级费用' }}</em>
+            <b>{{ lab.level >= LAB_LEVEL_CAP ? 'Lv3 设备将在 M5 开放' : '¥' + fmtAmount(labUpCost) + ' → 加倍槽 + 12 皿位' }}</b>
+          </div>
+        </div>
+        <div v-if="labShelfSummary.length" class="fold-sub">
+          <h5>培养架皿位</h5>
+          <div class="plot-tags">
+            <span
+              v-for="c in labShelfSummary"
+              :key="c.id"
+              class="plot-tag"
+              :class="{ sown: c.done, bad: c.bad }"
+            >
+              <b>#{{ c.id }} {{ c.kind }}</b> {{ c.stage }} · {{ c.recipe }} · {{ c.ploidy }} · {{ c.day }}日
+            </span>
+          </div>
+        </div>
+        <button
+          class="farm-btn farm-btn--green farm-btn--sm lab-enter-btn"
+          type="button"
+          @click="ui.openLabScene(field!.x, field!.y)"
+        >
+          <AppIcon name="flask" :size="16" />
+          <span>进入实验室（0.2× 慢放）</span>
+        </button>
+        <p class="fold-note">实验室不产知识，只消耗知识 + 经费（培养基/试剂耗材）。进入室内会自动慢放到 0.2×，培养物随游戏日照常推进，可快进。</p>
+      </div>
+    </section>
+
     <!-- 试验站 -->
     <section v-if="field?.use === 'station'" class="fold" :class="{ open: folds.station }">
       <button
@@ -531,6 +614,7 @@ function fmtDays(sec: number): string {
           <div><em>升级费用</em><b>¥{{ fmtAmount(trialUpCost) }}（→ {{ trial.plots.length * 2 }} 小区）</b></div>
           <div><em>产出</em><b>不产经费，只出数据与种子</b></div>
           <div><em>播种</em><b>每小区 1 品系 × 3 株</b></div>
+          <div><em>相邻实验室</em><b>{{ adjacentLabCount }} 座（四邻；取材送往这里）</b></div>
         </div>
         <div v-if="plotSummary.length" class="fold-sub">
           <h5>小区清单</h5>
@@ -973,5 +1057,15 @@ function fmtDays(sec: number): string {
   .fold-zone {
     display: none;
   }
+}
+.plot-tag.bad {
+  background: #ffe1d6;
+  border-color: #e08a6c;
+  color: #8c2e14;
+}
+.lab-enter-btn {
+  margin-top: 8px;
+  width: 100%;
+  justify-content: center;
 }
 </style>
