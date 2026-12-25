@@ -127,4 +127,28 @@ describe('旧存档迁移（v0.18 → v0.19 → v0.20）', () => {
     expect(twice.economyVersion).toBe(ECONOMY_VERSION)
     expect(typeof migrateEconomy).toBe('function')
   })
+
+  it('旧档卡在「翻翻底细」但田里已空（修复前熟株被自动收割）→ 解析后退回「种下狗尾草」重种', () => {
+    const s = createInitialState()
+    s.economyVersion = ECONOMY_VERSION
+    s.tutorial.mode = 'guided'
+    s.tutorial.guideStep = 'view-card'
+    s.tutorial.guideRewarded = ['pan', 'zoom', 'select-origin', 'plant-seed']
+    // 田里空空（引导播种的熟株已被自动收割）
+    s.fields['0,0']!.use = 'empty'
+    delete s.fields['0,0']!.plantIds
+    const back = parseSave(JSON.stringify(s))!
+    expect(back.tutorial.mode).toBe('guided')
+    expect(back.tutorial.guideStep).toBe('plant-seed')
+    expect(back.tutorial.guideRewarded).toContain('plant-seed')
+
+    // 田里还有作物（正常存档）则不回退
+    const s2 = createInitialState()
+    s2.economyVersion = ECONOMY_VERSION
+    s2.tutorial.mode = 'guided'
+    s2.tutorial.guideStep = 'view-card'
+    plantFromLot(s2, 0, 0, 'lot-0')
+    const keep = parseSave(JSON.stringify(s2))!
+    expect(keep.tutorial.guideStep).toBe('view-card')
+  })
 })

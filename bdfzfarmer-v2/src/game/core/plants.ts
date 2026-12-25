@@ -733,8 +733,9 @@ function applyGrowth(
       }
     }
     if (!plant.inTrial && !plant.inLabBed && plant.stage === 'mature' && plant.growth >= 1) {
-      // 普通农田成熟即自动收割（卖粮 + 留种），不再按秒给钱
-      toHarvest.push(plant.id)
+      // 普通农田成熟即自动收割（卖粮 + 留种），不再按秒给钱；
+      // 引导期保熟株在田里：播种引导会直接快进到成熟，下一步还得靠它点开单株卡
+      if (state.tutorial.mode !== 'guided') toHarvest.push(plant.id)
     } else if (plant.stage === 'mature' && (plant.inTrial || plant.inLabBed)) {
       // 试验田品系小区 / 实验室小田地单株累积可留种的种子
       const seedGain = ph.seedPerSec * dtSec * (ph.shatter ? 0.35 : 1)

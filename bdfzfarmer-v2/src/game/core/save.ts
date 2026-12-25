@@ -176,6 +176,13 @@ export function parseSave(raw: string): GameState | null {
     if (data.economyVersion !== ECONOMY_VERSION) {
       migrateEconomy(merged, typeof data.economyVersion === 'number' ? data.economyVersion : 0)
     }
+    // 兼容旧档：修复前引导「种下狗尾草」自动快进的熟株会被自动收割，存档可能卡在「翻翻底细」且田里已空 → 退回上一步重种
+    if (merged.tutorial.mode === 'guided' && merged.tutorial.guideStep === 'view-card') {
+      const hasCrop = Object.values(merged.fields).some(
+        (f) => f.use === 'crop' && f.plantIds?.some((id) => !!id),
+      )
+      if (!hasCrop) merged.tutorial.guideStep = 'plant-seed'
+    }
     return merged
   } catch {
     return null

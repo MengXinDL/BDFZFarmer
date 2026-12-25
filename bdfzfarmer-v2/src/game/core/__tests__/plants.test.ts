@@ -45,6 +45,8 @@ import { fastForwardCost } from '@/game/core/time'
 
 function fresh(seeds = 3) {
   const s = createInitialState()
+  // 正常游玩态（引导结束后）：普通农田成熟会自动收割
+  s.tutorial.mode = 'task'
   s.starterSeeds = seeds
   s.lots['lot-0']!.count = seeds
   return s
@@ -145,6 +147,32 @@ describe('M2 种子批次与种植', () => {
     expect(s.money).toBeGreaterThan(0)
     expect(s.harvestCount).toBe(1)
     expect(s.fields['0,0']!.use).toBe('empty')
+  })
+
+  it('引导期成熟株留在田里不自动收割（留给「翻翻底细」点单株卡），引导结束后照常收割', () => {
+    const s = createInitialState()
+    expect(s.tutorial.mode).toBe('guided')
+    s.starterSeeds = 1
+    s.lots['lot-0']!.count = 1
+    const res = plantFromLot(s, 0, 0, 'lot-0')
+    const plant = s.plants[res.plantId!]!
+    // 模拟引导播种时的自动快进：直接成熟
+    plant.growth = 1
+    plant.stage = 'mature'
+    plant.phenotype = computePlantPhenotype(s, plant)
+
+    const t1 = advanceGame(s, 600)
+    expect(t1.harvested).toBe(0)
+    expect(s.plants[res.plantId!]).toBeDefined()
+    expect(fieldPlantIds(s.fields['0,0']!)).toEqual([res.plantId])
+    expect(s.money).toBe(0)
+
+    // 引导结束进入正常游玩：下一次推进即自动收割卖粮
+    s.tutorial.mode = 'task'
+    const t2 = advanceGame(s, 1)
+    expect(t2.harvested).toBe(1)
+    expect(s.plants[res.plantId!]).toBeUndefined()
+    expect(s.money).toBeGreaterThan(0)
   })
 
   it('普通农田留种率：成熟收割按比例卖粮/留种；默认自动播种下一季；默认 0 全卖', () => {
