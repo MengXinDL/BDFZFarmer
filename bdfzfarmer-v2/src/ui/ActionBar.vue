@@ -477,10 +477,10 @@ function colorHex(landType: number): string {
             <span>相邻实验室 {{ adjacentLabs }} 座</span>
           </div>
           <div v-if="trialUpgradeInfo.reason" class="blocked">{{ trialUpgradeInfo.reason }}</div>
-          <div v-else class="line3">「详细查看」里把品系拖进亲本框杂交；「小区」看各行种了啥、留了多少</div>
+          <div v-else class="line3">「详细查看」推近到田里点小区选亲本；「小区」看各行种了啥、留了多少</div>
         </div>
         <div class="btns">
-          <button class="farm-btn farm-btn--green" type="button" title="进试验田近景：把品系小区拖进母本 / 父本框杂交" @click="openTrialScene">
+          <button class="farm-btn farm-btn--green" type="button" title="进试验田：镜头推近，直接点小区选母本 / 父本" @click="openTrialScene">
             <span>详细查看</span>
           </button>
           <button class="farm-btn" type="button" @click="openTrial">

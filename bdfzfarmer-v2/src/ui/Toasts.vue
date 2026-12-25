@@ -12,7 +12,7 @@ const guideVisible = computed(() => game.tutorial.mode === 'guided' && game.tuto
 </script>
 
 <template>
-  <div class="toasts" :class="{ 'under-guide': guideVisible }">
+  <div class="toasts" :class="{ 'under-guide': guideVisible, 'trial-focus': !!ui.trialScene }">
     <transition-group name="toast">
       <div v-for="t in ui.toasts" :key="t.id" class="toast" :class="t.tone">
         <span class="toast-ico">
@@ -94,6 +94,11 @@ const guideVisible = computed(() => game.tutorial.mode === 'guided' && game.tuto
   transform: translateY(-8px) scale(0.96);
 }
 
+/* 试验田近景：飘字让开底部操作条 */
+.toasts.trial-focus {
+  bottom: calc(var(--safe-bottom) + 112px);
+}
+
 /* 手机竖屏：飘字挂在 HUD 下方（引导中则挂在引导条下方），不压对话条与底部操作条 */
 @media (max-width: 860px), (max-height: 500px) {
   .toasts {
@@ -105,6 +110,10 @@ const guideVisible = computed(() => game.tutorial.mode === 'guided' && game.tuto
   }
   .toasts.under-guide {
     top: calc(var(--safe-top) + 270px);
+  }
+  .toasts.trial-focus {
+    top: calc(var(--safe-top) + 154px);
+    bottom: auto;
   }
   .toast {
     max-width: min(100%, 350px);
@@ -121,8 +130,9 @@ const guideVisible = computed(() => game.tutorial.mode === 'guided' && game.tuto
     left: auto;
     align-items: flex-end;
   }
-  .toasts.under-guide {
-    top: calc(var(--safe-top) + 160px);
+  .toasts.under-guide,
+  .toasts.trial-focus {
+    top: calc(var(--safe-top) + 104px);
   }
   .toast {
     max-width: 270px;

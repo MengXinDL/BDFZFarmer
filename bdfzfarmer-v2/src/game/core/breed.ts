@@ -86,6 +86,40 @@ export function trialPlotOffset(plotIndex: number, plotCount: number): { ox: num
   return { ox: (col - (cols - 1) / 2) * stepX, oz: (row - (rows - 1) / 2) * stepZ }
 }
 
+/** 小区垄块边长（4 小区 2×2 用 0.36，8/16 小区用 0.32，避免相邻小区穿模） */
+export function trialPatchSize(plotCount: number): number {
+  return plotCount <= 4 ? 0.36 : 0.32
+}
+
+/**
+ * 按田格内的局部偏移 (dx, dz) 点选小区：
+ * 返回命中的小区序号（小区块 + 周边一圈透明缝隙都算），没命中返回 null。
+ */
+export function trialPlotAtPoint(
+  plots: Array<{ index: number }>,
+  dx: number,
+  dz: number,
+): number | null {
+  const n = plots.length
+  if (n <= 0) return null
+  const half = trialPatchSize(n) / 2 + 0.05
+  let best: number | null = null
+  let bestD = Infinity
+  for (const p of plots) {
+    const off = trialPlotOffset(p.index, n)
+    const ax = Math.abs(dx - off.ox)
+    const az = Math.abs(dz - off.oz)
+    if (ax <= half && az <= half) {
+      const d = ax + az
+      if (d < bestD) {
+        bestD = d
+        best = p.index
+      }
+    }
+  }
+  return best
+}
+
 export function trialPlantOffset(
   plotIndex: number,
   plotCount: number,

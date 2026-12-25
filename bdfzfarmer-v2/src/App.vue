@@ -106,7 +106,7 @@ onBeforeUnmount(() => {
     <GameCanvas />
     <HudBar />
     <GuideBar />
-    <ActionBar />
+    <ActionBar v-if="!ui.trialScene" />
     <PlantCard />
     <BreedingPanel />
     <TrialPanel />

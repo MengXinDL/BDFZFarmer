@@ -14,6 +14,7 @@ import MentorNpc from './MentorNpc.vue'
 import GuideRing from './GuideRing.vue'
 import CropMesh from './CropMesh.vue'
 import TrialMesh from './TrialMesh.vue'
+import TrialFocus from './TrialFocus.vue'
 import LabMesh from './LabMesh.vue'
 import AggregateLayer from './AggregateLayer.vue'
 import { trialPlantOffset } from '@/game/core/breed'
@@ -49,6 +50,9 @@ function slotAt(slot: number) {
 
 /** 缩略聚合模式：镜头拉远时不画精确植株，改为同作物相连地块的框 + 图标 */
 const aggregateMode = computed(() => ui.zoom < AGGREGATE_ZOOM)
+
+/** 试验田近景时收起可买虚影与价签，画面只留这块田 */
+const trialFocusHidden = computed(() => !!ui.trialScene)
 
 const ownedSelected = computed(() => {
   const s = ui.selected
@@ -119,8 +123,11 @@ const ownedSelected = computed(() => {
       <!-- 缩略视图：相连且同作物的地块 → 一个框 + 作物类型图标（试验田同样处理；实验室挂在试验田中间） -->
       <AggregateLayer v-if="aggregateMode" />
 
+      <!-- 试验田近景：小区上的母本 / 父本 / 悬停描框 -->
+      <TrialFocus />
+
       <GhostTile
-        v-for="c in game.frontierInfos"
+        v-for="c in trialFocusHidden ? [] : game.frontierInfos"
         :key="`ghost-${c.x},${c.y}`"
         :cell="c"
         :hovered="isHovered(c.x, c.y)"

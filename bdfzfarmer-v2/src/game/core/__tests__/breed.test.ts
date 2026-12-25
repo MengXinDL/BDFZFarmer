@@ -17,6 +17,9 @@ import {
   plantInSmallField,
   promoteTrialLot,
   selfPlantLot,
+  trialPatchSize,
+  trialPlotAtPoint,
+  trialPlotOffset,
   trialPlotCount,
   trialUpgradeCost,
   upgradeTrial,
@@ -330,6 +333,25 @@ describe('M3 试验田', () => {
     expect(plots[1]!.plantIds).toHaveLength(0)
     expect(plots[2]!.plantIds[0]).toBe(id0)
     expect(s.plants[id0]!.plotIndex).toBe(2)
+  })
+})
+
+describe('试验田近景：直接点在 3D 小区上（v0.26）', () => {
+  it('每个小区中心都能点中自己，缝隙也算，田外返回 null', () => {
+    const plots = [0, 1, 2, 3].map((index) => ({ index }))
+    for (const p of plots) {
+      const off = trialPlotOffset(p.index, 4)
+      expect(trialPlotAtPoint(plots, off.ox, off.oz)).toBe(p.index)
+    }
+    // 相邻小区之间的缝也归最近的小区（不留点不到的空白）
+    const a = trialPlotOffset(0, 4)
+    const b = trialPlotOffset(1, 4)
+    expect(trialPlotAtPoint(plots, (a.ox + b.ox) / 2, a.oz)).not.toBeNull()
+    // 田外
+    expect(trialPlotAtPoint(plots, 1.2, 1.2)).toBeNull()
+    expect(trialPlotAtPoint([], 0, 0)).toBeNull()
+    expect(trialPatchSize(4)).toBe(0.36)
+    expect(trialPatchSize(8)).toBe(0.32)
   })
 })
 

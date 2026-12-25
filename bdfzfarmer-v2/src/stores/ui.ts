@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { fillMentorLine, getMentorLine, MENTOR_TIP_IDS, type MentorChoice, type MentorLine } from '@/game/config/mentor'
 import { cellKey, neighbors4, type CellPos } from '@/game/core/state'
 import type { GameState } from '@/game/core/state'
+import type { PlantState } from '@/game/core/types'
 import { findSamplingLabs, LAB_BUILD_COST, type SamplingLabChoice } from '@/game/core/lab'
 import { TRIAL_BUILD_COST } from '@/game/core/breed'
 import { useGameStore } from './game'
@@ -63,6 +64,10 @@ export const useUiStore = defineStore('ui', {
     camTarget: null as { x: number; z: number; zoom: number } | null,
     /** 进入试验田近景前的相机位置，退出时恢复 */
     trialScenePrevCam: null as { x: number; z: number; zoom: number } | null,
+    /** 试验田近景：直接在 3D 小区上点选的母本 / 父本小区序号与悬停小区 */
+    trialMotherPlot: null as number | null,
+    trialFatherPlot: null as number | null,
+    trialHoverPlot: null as number | null,
     // M4：实验室室内子场景 / 设备面板 / 培养物详情 / 取材预选株 / 选择接收实验室弹窗
     labScene: null as CellPos | null,
     labStation: null as LabStationKey | null,
@@ -395,6 +400,7 @@ export const useUiStore = defineStore('ui', {
       this.labSourcePlantId = null
       this.labTransfer = null
       this.trialPanel = { x, y }
+      this.mentorTip('tip-breed-once')
     },
     closeTrialPanel() {
       this.trialPanel = null
@@ -402,7 +408,6 @@ export const useUiStore = defineStore('ui', {
     },
     /** 进入试验田近景详细查看（相机推进子场景） */
     openTrialScene(x: number, y: number) {
-      this.mentorTip('tip-breed-once')
       this.breedPlantId = null
       this.breedHub = false
       this.plantCardId = null
@@ -416,11 +421,17 @@ export const useUiStore = defineStore('ui', {
       this.labSourcePlantId = null
       this.labTransfer = null
       this.trialScene = { x, y }
-      // 相机推进到试验田近景
+      this.trialMotherPlot = null
+      this.trialFatherPlot = null
+      this.trialHoverPlot = null
+      // 相机推进到试验田近景：按当前屏宽算一个刚好把整块田框住的倍率（窄屏也能点准小区）
       if (!this.trialScenePrevCam) {
         this.trialScenePrevCam = { x: this.camX, z: this.camZ, zoom: this.zoom }
       }
-      this.camTarget = { x: x * 2, z: y * 2, zoom: 1.55 }
+      const halfH = Math.max(7.2, 4.2 / Math.max(0.3, this.aspect))
+      const targetW = this.aspect < 0.8 ? 2.8 : 4.3
+      const zoom = Math.min(8.5, Math.max(1.8, (2 * halfH * this.aspect) / targetW))
+      this.camTarget = { x: x * 2, z: y * 2, zoom }
     },
     closeTrialScene() {
       if (this.trialScene && this.trialScenePrevCam) {
@@ -428,6 +439,65 @@ export const useUiStore = defineStore('ui', {
         this.trialScenePrevCam = null
       }
       this.trialScene = null
+      this.trialMotherPlot = null
+      this.trialFatherPlot = null
+      this.trialHoverPlot = null
+    },
+    /** 试验田近景：点 3D 小区。空格开播种面板；已播小区轮流设为母本、父本，再点一次取消 */
+    trialPickPlot(x: number, y: number, plotIndex: number) {
+      const game = useGameStore()
+      const f = game.fields[cellKey(x, y)]
+      const plot = f?.trial?.plots.find((p) => p.index === plotIndex)
+      if (!plot) return
+      if (!plot.plantIds.length) {
+        this.openPlotPicker(x, y, plotIndex)
+        return
+      }
+      if (this.trialMotherPlot === plotIndex) {
+        this.trialMotherPlot = null
+        return
+      }
+      if (this.trialFatherPlot === plotIndex) {
+        this.trialFatherPlot = null
+        return
+      }
+      if (this.trialMotherPlot == null) this.trialMotherPlot = plotIndex
+      else this.trialFatherPlot = plotIndex
+    },
+    clearTrialBreed() {
+      this.trialMotherPlot = null
+      this.trialFatherPlot = null
+    },
+    /** 试验田近景：按当前母本 / 父本小区留种（只选了母本 = 自交） */
+    executeTrialBreed(x: number, y: number): { ok: boolean; reason?: string } {
+      const game = useGameStore()
+      const plots = game.fields[cellKey(x, y)]?.trial?.plots
+      if (!plots) return { ok: false, reason: '这块田还没弄好' }
+      const rep = (idx: number | null): PlantState | undefined => {
+        if (idx == null) return undefined
+        const plot = plots.find((p) => p.index === idx)
+        if (!plot) return undefined
+        const list = plot.plantIds
+          .map((id) => game.plants[id])
+          .filter((p): p is PlantState => !!p)
+        return (
+          list.find((p) => p.stage === 'mature' && !p.seedHarvested) ??
+          list.find((p) => p.stage === 'mature') ??
+          list[0]
+        )
+      }
+      const m = rep(this.trialMotherPlot)
+      if (!m) return { ok: false, reason: '先点一个小区当母本' }
+      let res: { ok: boolean; reason?: string }
+      if (this.trialFatherPlot != null && this.trialFatherPlot !== this.trialMotherPlot) {
+        const fa = rep(this.trialFatherPlot)
+        if (!fa) return { ok: false, reason: '父本小区里没有可用的株' }
+        res = game.crossHarvest(m.id, fa.id)
+      } else {
+        res = game.selfHarvest(m.id)
+      }
+      if (res.ok) this.clearTrialBreed()
+      return res
     },
 
     // ---------- M4：实验室室内场景 / 设备面板 ----------

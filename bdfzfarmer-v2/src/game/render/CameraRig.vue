@@ -6,6 +6,8 @@ import { fieldHasPlants } from '@/game/core/plants'
 import { useGameStore } from '@/stores/game'
 import { useUiStore } from '@/stores/ui'
 import { cellKey } from '@/game/core/state'
+import { trialPlotAtPoint } from '@/game/core/breed'
+import { cameraRef } from './cameraRef'
 
 /**
  * 正交相机：从浮岛的对角方向俯视（yaw 45°，俯角约 40°），
@@ -54,6 +56,8 @@ let pinchMidX = 0
 let pinchMidY = 0
 let panAccum = 0
 let zoomAccum = 0
+/** 试验田近景下的按下记录（抬手没怎么动才算点小区） */
+let focusDown: { id: number; x: number; y: number } | null = null
 
 function clampZoom(z: number): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z))
@@ -128,6 +132,24 @@ function isOverNpc(clientX: number, clientY: number): boolean {
   return closest.distanceTo(NPC_POINT) < 0.44
 }
 
+/** 试验田近景：光线打到小区顶面，换算成小区序号（没打中返回 null） */
+function trialPlotFromEvent(clientX: number, clientY: number): number | null {
+  const focus = ui.trialScene
+  if (!focus) return null
+  const f = game.fields[cellKey(focus.x, focus.y)]
+  const plots = f?.trial?.plots
+  if (!f || !plots) return null
+  const r = rayFromEvent(clientX, clientY)
+  if (!r) return null
+  const planeY = 0.47
+  if (Math.abs(r.direction.y) < 1e-6) return null
+  const t = (planeY - r.origin.y) / r.direction.y
+  if (t <= 0) return null
+  const hx = r.origin.x + r.direction.x * t
+  const hz = r.origin.z + r.direction.z * t
+  return trialPlotAtPoint(plots, hx - f.x * 2, hz - f.y * 2)
+}
+
 /**
  * 屏幕像素位移 → 地面平移。
  * rightH 为相机右方向在地面的投影，upH 为屏幕上方向在地面的投影；
@@ -155,6 +177,12 @@ function applyZoom(next: number) {
 }
 
 function handleHover(clientX: number, clientY: number) {
+  if (ui.trialScene) {
+    const plot = trialPlotFromEvent(clientX, clientY)
+    ui.trialHoverPlot = plot
+    setCursor(plot !== null ? 'pointer' : 'default')
+    return
+  }
   if (isOverNpc(clientX, clientY)) {
     setCursor('pointer')
     ui.setHover(null)
@@ -171,6 +199,12 @@ function handleHover(clientX: number, clientY: number) {
 }
 
 function handleTap(clientX: number, clientY: number) {
+  // 试验田近景：直接点 3D 小区
+  if (ui.trialScene) {
+    const plot = trialPlotFromEvent(clientX, clientY)
+    if (plot !== null) ui.trialPickPlot(ui.trialScene.x, ui.trialScene.y, plot)
+    return
+  }
   // 点击：先判博导小人偶，再判格子
   if (isOverNpc(clientX, clientY)) {
     ui.replayMentorHint()
@@ -190,7 +224,16 @@ function handleTap(clientX: number, clientY: number) {
 }
 
 function onPointerDown(e: PointerEvent) {
-  if (ui.trialScene) return
+  if (ui.trialScene) {
+    if (e.pointerType === 'mouse' && e.button !== 0) return
+    focusDown = { id: e.pointerId, x: e.clientX, y: e.clientY }
+    try {
+      dom?.setPointerCapture(e.pointerId)
+    } catch {
+      /* ignore */
+    }
+    return
+  }
   if (e.pointerType === 'mouse' && e.button !== 0) return
   if (e.pointerType !== 'mouse') e.preventDefault()
   try {
@@ -285,6 +328,18 @@ function onPointerMove(e: PointerEvent) {
 }
 
 function onPointerUp(e: PointerEvent) {
+  if (focusDown && focusDown.id === e.pointerId) {
+    const moved = Math.hypot(e.clientX - focusDown.x, e.clientY - focusDown.y)
+    focusDown = null
+    try {
+      dom?.releasePointerCapture(e.pointerId)
+    } catch {
+      /* ignore */
+    }
+    if (moved < 9) handleTap(e.clientX, e.clientY)
+    if (e.pointerType === 'mouse') handleHover(e.clientX, e.clientY)
+    return
+  }
   if (!pointers.has(e.pointerId)) return
   pointers.delete(e.pointerId)
   try {
@@ -317,6 +372,7 @@ function onPointerUp(e: PointerEvent) {
 }
 
 function onPointerCancel(e: PointerEvent) {
+  if (focusDown && focusDown.id === e.pointerId) focusDown = null
   pointers.delete(e.pointerId)
   if (pointers.size === 0) {
     pressed = false
@@ -328,6 +384,11 @@ function onPointerCancel(e: PointerEvent) {
 }
 
 function onPointerLeave(e: PointerEvent) {
+  if (ui.trialScene) {
+    ui.trialHoverPlot = null
+    if (e.pointerType === 'mouse') setCursor('grab')
+    return
+  }
   if (pointers.size === 0) {
     ui.setHover(null)
     if (e.pointerType === 'mouse') setCursor('grab')
@@ -356,6 +417,7 @@ function attach() {
     return
   }
   dom = el
+  cameraRef.dom = el
   dom.style.cursor = 'grab'
   dom.style.touchAction = 'none'
   dom.style.webkitUserSelect = 'none'
@@ -374,6 +436,8 @@ function attach() {
 onMounted(attach)
 
 onBeforeUnmount(() => {
+  cameraRef.camera = null
+  cameraRef.dom = null
   ro?.disconnect()
   if (dom) {
     dom.removeEventListener('pointerdown', onPointerDown)
@@ -390,6 +454,7 @@ const { onLoop } = useRenderLoop()
 onLoop(() => {
   const cam = camera.value as OrthographicCamera | undefined
   if (!cam) return
+  cameraRef.camera = cam
   // 相机平滑推进（详细查看试验田 / 返回浮岛）
   const tgt = ui.camTarget
   if (tgt) {

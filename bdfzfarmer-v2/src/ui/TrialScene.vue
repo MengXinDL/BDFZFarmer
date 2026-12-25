@@ -1,18 +1,19 @@
 <script setup lang="ts">
 /**
- * 试验田近景子场景（相机推进视图）：
- * - 打开时把 3D 相机平滑推进到该试验田；关闭后回到原视角
- * - 每个小区 = 1 个品系群体（约 1 万株），把小区拖入母本/父本框做品系间杂交（或自交）
- * - 右侧「本试验田独立种子池」：留种只进这里不进球库，「投入生产」可改名（或沿用默认名）后进主种子库
+ * 试验田近景（相机推近后的现场操作层）：
+ * - 不再盖一块 HTML 面板：相机推近到 3D 试验田，小区上的牌子跟着模型走
+ * - 直接点模型上的小区：点空小区 = 播种；点已种小区 = 轮流设为母本、父本（再点一次取消）
+ * - 底部只留一条细操作条；种子池按需从右侧拉出，收起来就不挡田
  */
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { Vector3 } from 'three'
 import { useGameStore } from '@/stores/game'
 import { useUiStore } from '@/stores/ui'
 import { cellKey } from '@/game/core/state'
 import { getSpecies } from '@/game/config/species'
-import { CROSS_KNOWLEDGE_COST, plotLabel, trialGrid } from '@/game/core/breed'
+import { CROSS_KNOWLEDGE_COST, plotLabel, trialPlotOffset } from '@/game/core/breed'
+import { cameraRef } from '@/game/render/cameraRef'
 import type { PlantState, TrialPlot, TrialPoolLot } from '@/game/core/types'
-import AppIcon from './AppIcon.vue'
 
 const game = useGameStore()
 const ui = useUiStore()
@@ -21,199 +22,144 @@ const cell = computed(() => ui.trialScene)
 const field = computed(() => (cell.value ? game.fields[cellKey(cell.value.x, cell.value.y)] : undefined))
 const trial = computed(() => field.value?.trial)
 const plots = computed<TrialPlot[]>(() => trial.value?.plots ?? [])
-const grid = computed(() => trialGrid(plots.value.length))
 const pool = computed<TrialPoolLot[]>(() => trial.value?.pool ?? [])
 
-function plotPlantList(plot: TrialPlot): PlantState[] {
-  const out: PlantState[] = []
+// ---------- 小区信息 ----------
+function firstPlant(plot: TrialPlot): PlantState | undefined {
   for (const id of plot.plantIds) {
     const p = game.plants[id]
-    if (p) out.push(p)
+    if (p) return p
   }
-  return out
+  return undefined
 }
 
-function slotPlant(plot: TrialPlot, slot: number): PlantState | undefined {
-  const id = plot.plantIds[slot]
-  return id ? game.plants[id] : undefined
+function speciesName(plot: TrialPlot): string {
+  const p = firstPlant(plot)
+  return p ? getSpecies(p.speciesId).name : ''
 }
 
-function speciesOfPlant(p: PlantState | undefined) {
-  return p ? getSpecies(p.speciesId) : undefined
-}
-
-function plotTitle(plot: TrialPlot): string {
-  const first = slotPlant(plot, 0) ?? plotPlantList(plot)[0]
-  const sp = speciesOfPlant(first)
-  return sp ? `${sp.name} · 约 1 万株` : '空小区'
-}
-
-function stageMark(p: PlantState): string {
+function stageShort(p: PlantState): string {
   if (p.stage === 'mature') return '熟'
   if (p.stage === 'dead') return '枯'
-  return `${Math.floor(p.growth * 100)}%`
+  if (p.stage === 'seedling') return '苗'
+  return '长'
 }
 
-// ---------- 选择母本 / 父本 ----------
-interface Sel {
-  plantId: string
-  label: string
-  /** 小区品系拖入时记录小区序号 */
-  groupPlot?: number
+function tagText(plot: TrialPlot): string {
+  const p = firstPlant(plot)
+  if (!p) return '空着'
+  return `${getSpecies(p.speciesId).name} · ${stageShort(p)}`
 }
-const mother = ref<Sel | null>(null)
-const father = ref<Sel | null>(null)
-const motherPlant = computed(() => (mother.value ? game.plants[mother.value.plantId] : undefined))
-const fatherPlant = computed(() => (father.value ? game.plants[father.value.plantId] : undefined))
+
+function tagTitle(plot: TrialPlot): string {
+  const p = firstPlant(plot)
+  if (!p) return `${plotLabel(plot.index)} 小区 · 空着，点一下播种`
+  return `${plotLabel(plot.index)} 小区 · ${getSpecies(p.speciesId).name}（点一下选作母本 / 父本）`
+}
+
+function roleOf(plot: TrialPlot): 'mother' | 'father' | 'none' {
+  if (ui.trialMotherPlot === plot.index) return 'mother'
+  if (ui.trialFatherPlot === plot.index) return 'father'
+  return 'none'
+}
+
+function tagClass(plot: TrialPlot): string[] {
+  const role = roleOf(plot)
+  return [
+    role === 'mother' ? 'is-mother' : '',
+    role === 'father' ? 'is-father' : '',
+    role === 'none' && ui.trialHoverPlot === plot.index ? 'is-hover' : '',
+    plot.plantIds.length ? '' : 'is-empty',
+  ]
+}
+
+function pickPlot(plotIndex: number) {
+  const c = cell.value
+  if (!c) return
+  ui.trialPickPlot(c.x, c.y, plotIndex)
+}
+
+function hoverIn(plotIndex: number) {
+  ui.trialHoverPlot = plotIndex
+}
+function hoverOut(plotIndex: number) {
+  if (ui.trialHoverPlot === plotIndex) ui.trialHoverPlot = null
+}
+
+// ---------- 母本 / 父本（小区序号） ----------
+const motherPlot = computed<TrialPlot | undefined>(() =>
+  plots.value.find((p) => p.index === ui.trialMotherPlot),
+)
+const fatherPlot = computed<TrialPlot | undefined>(() =>
+  plots.value.find((p) => p.index === ui.trialFatherPlot),
+)
 
 const actionMode = computed<'none' | 'self' | 'cross'>(() => {
-  const m = motherPlant.value
-  if (!m) return 'none'
-  const f = fatherPlant.value
-  if (!f) return 'self'
-  return m.id === f.id ? 'self' : 'cross'
+  if (!motherPlot.value) return 'none'
+  if (fatherPlot.value && fatherPlot.value.index !== motherPlot.value.index) return 'cross'
+  return 'self'
 })
+
 const actionLabel = computed(() => {
-  if (actionMode.value === 'none') return '拖入母本框 / 父本框'
+  if (actionMode.value === 'none') return '先点一块小区'
   if (actionMode.value === 'self') return '自交留种'
   return `杂交留种（花 ${CROSS_KNOWLEDGE_COST} 知识）`
 })
-const actionHint = computed(() => {
-  if (actionMode.value === 'none') return '把品系小区拖到下面两个框里'
-  if (actionMode.value === 'self') {
-    return father.value
-      ? '同一株 / 同一列放两边 = 自交'
-      : '母本框单放 = 自交；右框再拖个不同父本就能杂交'
-  }
-  return '母本 × 父本 → F1（细胞质随母本）'
-})
 
-function clearSel() {
-  mother.value = null
-  father.value = null
+function parentLabel(plot: TrialPlot): string {
+  const sp = speciesName(plot)
+  return `${plotLabel(plot.index)} ${sp || '小区'}`
 }
 
 function executeBreed() {
-  const m = motherPlant.value
-  if (!m) return
-  const f = fatherPlant.value
-  const res =
-    !f || f.id === m.id ? game.selfHarvest(m.id) : game.crossHarvest(m.id, f.id)
-  if (!res.ok) {
-    ui.toast(res.reason ?? '留种失败', 'warn')
-    return
-  }
-  clearSel()
-}
-
-// 小区品系 → 取该小区代表株作为亲本
-function pickGroupPlant(plot: TrialPlot): Sel | null {
-  const list = plotPlantList(plot)
-  if (!list.length) return null
-  const rep =
-    list.find((p) => p.stage === 'mature' && !p.seedHarvested) ??
-    list.find((p) => p.stage === 'mature') ??
-    list[0]!
-  return {
-    plantId: rep.id,
-    label: `${plotLabel(plot.index)} 品系小区`,
-    groupPlot: plot.index,
-  }
-}
-
-// ---------- 指针拖拽（鼠标 + 触屏） ----------
-interface DragPayload {
-  kind: 'plant' | 'group'
-  plantId?: string
-  plotIndex: number
-  fromSlot?: number
-  label: string
-}
-let pending: DragPayload | null = null
-const dragging = ref<DragPayload | null>(null)
-let startX = 0
-let startY = 0
-const ghost = reactive({ show: false, x: 0, y: 0, label: '', drop: '' })
-
-function cleanupPointer() {
-  window.removeEventListener('pointermove', onPointerMove)
-  window.removeEventListener('pointerup', onPointerUp)
-  window.removeEventListener('pointercancel', onPointerUp)
-}
-
-function dropAt(x: number, y: number): { drop: string; plot: number; slot: number } {
-  const el = document.elementFromPoint(x, y) as HTMLElement | null
-  const zone = el?.closest('[data-drop]') as HTMLElement | null
-  return {
-    drop: zone?.dataset.drop ?? '',
-    plot: Number(zone?.dataset.plot ?? -1),
-    slot: Number(zone?.dataset.slot ?? -1),
-  }
-}
-
-function onPointerDown(e: PointerEvent, payload: DragPayload) {
-  if (e.pointerType === 'mouse' && e.button !== 0) return
-  e.preventDefault()
-  pending = payload
-  startX = e.clientX
-  startY = e.clientY
-  window.addEventListener('pointermove', onPointerMove, { passive: false })
-  window.addEventListener('pointerup', onPointerUp)
-  window.addEventListener('pointercancel', onPointerUp)
-}
-
-function onPointerMove(e: PointerEvent) {
-  if (!pending) return
-  if (!dragging.value) {
-    if (Math.hypot(e.clientX - startX, e.clientY - startY) < 6) return
-    dragging.value = pending
-    ghost.show = true
-    ghost.label = pending.label
-  }
-  e.preventDefault()
-  ghost.x = e.clientX
-  ghost.y = e.clientY
-  ghost.drop = dropAt(e.clientX, e.clientY).drop
-}
-
-function onPointerUp(e: PointerEvent) {
-  cleanupPointer()
-  const payload = dragging.value
-  const { drop, plot, slot } = dropAt(e.clientX, e.clientY)
-  pending = null
-  dragging.value = null
-  ghost.show = false
-  ghost.drop = ''
-  if (!payload) return
-  handleDrop(payload, drop, plot, slot)
-}
-
-function handleDrop(payload: DragPayload, drop: string, plot: number, slot: number) {
   const c = cell.value
-  if (!c) return
-  if (drop === 'mother' || drop === 'father') {
-    let sel: Sel | null = null
-    if (payload.kind === 'plant' && payload.plantId) {
-      const p = game.plants[payload.plantId]
-      if (p) sel = { plantId: p.id, label: `${plotLabel(p.plotIndex ?? 0)}·#${p.id}` }
-    } else if (payload.kind === 'group') {
-      const pl = plots.value.find((x) => x.index === payload.plotIndex)
-      if (pl) sel = pickGroupPlant(pl)
-    }
-    if (!sel) return
-    if (drop === 'mother') mother.value = sel
-    else father.value = sel
+  if (!c || actionMode.value === 'none') return
+  const res = ui.executeTrialBreed(c.x, c.y)
+  if (!res.ok) {
+    ui.toast(res.reason ?? '留种没成', 'warn')
     return
   }
-  if (drop === 'slot' && payload.kind === 'plant' && payload.plantId && plot >= 0) {
-    const res = game.moveTrialPlant(c.x, c.y, payload.plantId, plot, Math.max(0, slot))
-    if (!res.ok) ui.toast(res.reason ?? '移动失败', 'warn')
+  ui.toast('留种成功 · 种子进了本池', 'success')
+}
+
+// ---------- 小牌子投影：跟着 3D 小区走 ----------
+const tagEls = new Map<number, HTMLElement>()
+function setTagEl(index: number, el: unknown) {
+  if (el instanceof HTMLElement) tagEls.set(index, el)
+  else tagEls.delete(index)
+}
+
+const _v = new Vector3()
+let raf = 0
+function projectTags() {
+  raf = requestAnimationFrame(projectTags)
+  const cam = cameraRef.camera
+  const dom = cameraRef.dom
+  const f = field.value
+  const n = plots.value.length
+  if (!cam || !dom || !f || !n) return
+  const rect = dom.getBoundingClientRect()
+  for (const p of plots.value) {
+    const el = tagEls.get(p.index)
+    if (!el) continue
+    const off = trialPlotOffset(p.index, n)
+    _v.set(f.x * 2 + off.ox, 0.8, f.y * 2 + off.oz).project(cam)
+    const sx = rect.left + (_v.x * 0.5 + 0.5) * rect.width
+    const sy = rect.top + (-_v.y * 0.5 + 0.5) * rect.height
+    el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`
   }
 }
 
-onBeforeUnmount(() => cleanupPointer())
+onMounted(() => {
+  raf = requestAnimationFrame(projectTags)
+})
+onBeforeUnmount(() => {
+  cancelAnimationFrame(raf)
+  tagEls.clear()
+})
 
-// ---------- 种子池：投入生产（改名 / 默认名） ----------
+// ---------- 种子池：拉出 / 投入生产（改名） ----------
+const poolOpen = ref(false)
 const renameTarget = ref<TrialPoolLot | null>(null)
 const renameValue = ref('')
 
@@ -257,8 +203,9 @@ watch(
   () => ui.trialScene,
   (v) => {
     if (!v) {
-      clearSel()
       renameTarget.value = null
+      poolOpen.value = false
+      tagEls.clear()
     }
   },
 )
@@ -267,167 +214,105 @@ watch(
 <template>
   <Transition name="scene">
     <div v-if="cell && field && trial" class="trial-scene" role="dialog" aria-label="试验田近景">
+      <!-- 顶部：返回与田块信息 -->
       <header class="scene-top">
         <button class="back-btn" type="button" @click="closeScene">← 返回浮岛</button>
         <div class="scene-title">
-          <b>试验田近景</b>
-          <span>Lv{{ trial.level }} · ({{ field.x }}, {{ field.y }}) · 小区 {{ plots.length }} 个</span>
+          <b>试验田</b>
+          <span>({{ field.x }}, {{ field.y }}) · Lv{{ trial.level }} · {{ plots.length }} 个小区</span>
         </div>
-        <div class="scene-tag">种子池 {{ pool.length }} 批（这块田自己的）</div>
       </header>
 
-      <div class="scene-body">
-        <div class="field-wrap">
-          <div class="plot-grid" :style="{ gridTemplateColumns: `repeat(${grid.cols}, minmax(0, 1fr))` }">
-            <div
-              v-for="plot in plots"
-              :key="plot.index"
-              class="plot-card"
-              :class="{ empty: !plot.plantIds.length }"
-            >
-              <div class="plot-head">
-                <b class="plot-no">{{ plotLabel(plot.index) }}</b>
-                <span class="plot-name">{{ plotTitle(plot) }}</span>
-                <button
-                  v-if="plot.plantIds.length"
-                  class="group-handle"
-                  type="button"
-                  title="拖动本小区品系到母本/父本框"
-                  @pointerdown="
-                    onPointerDown($event, {
-                      kind: 'group',
-                      plotIndex: plot.index,
-                      label: plotLabel(plot.index) + ' 品系',
-                    })
-                  "
-                >
-                  ⋮⋮ 品系
-                </button>
-              </div>
+      <!-- 贴在 3D 小区上方的牌子：跟着模型走，点牌子等于点小区 -->
+      <div class="tag-layer">
+        <button
+          v-for="plot in plots"
+          :key="plot.index"
+          :ref="(el) => setTagEl(plot.index, el)"
+          class="plot-tag"
+          :class="tagClass(plot)"
+          type="button"
+          :title="tagTitle(plot)"
+          @click.stop="pickPlot(plot.index)"
+          @mouseenter="hoverIn(plot.index)"
+          @mouseleave="hoverOut(plot.index)"
+        >
+          <em v-if="roleOf(plot) === 'mother'" class="tag-role tag-role--mother">母</em>
+          <em v-else-if="roleOf(plot) === 'father'" class="tag-role tag-role--father">父</em>
+          <b>{{ plotLabel(plot.index) }}</b>
+          <span>{{ tagText(plot) }}</span>
+        </button>
+      </div>
 
-              <div v-if="plot.plantIds.length" class="slot-row">
-                <template v-for="slot in 1" :key="slot">
-                  <div
-                    v-if="slotPlant(plot, slot - 1)"
-                    class="tplant"
-                    :class="{
-                      mature: slotPlant(plot, slot - 1)!.stage === 'mature',
-                      selected:
-                        motherPlant?.id === slotPlant(plot, slot - 1)!.id ||
-                        fatherPlant?.id === slotPlant(plot, slot - 1)!.id,
-                    }"
-                    data-drop="slot"
-                    :data-plot="plot.index"
-                    :data-slot="slot - 1"
-                    :title="`拖动 ${plotLabel(plot.index)} 品系到母本/父本框`"
-                    @pointerdown="
-                      onPointerDown($event, {
-                        kind: 'plant',
-                        plantId: slotPlant(plot, slot - 1)!.id,
-                        plotIndex: plot.index,
-                        fromSlot: slot - 1,
-                        label: `${plotLabel(plot.index)}·#${slotPlant(plot, slot - 1)!.id}`,
-                      })
-                    "
-                  >
-                    <span class="tp-ico"><AppIcon name="sprout" :size="22" /></span>
-                    <b>#{{ slotPlant(plot, slot - 1)!.id }}</b>
-                    <em>{{ stageMark(slotPlant(plot, slot - 1)!) }}</em>
-                  </div>
-                  <div
-                    v-else
-                    class="tplant ghost-slot"
-                    data-drop="slot"
-                    :data-plot="plot.index"
-                    :data-slot="slot - 1"
-                  >
-                    <span>空格</span>
-                  </div>
-                </template>
-              </div>
-              <button
-                v-else
-                class="sow-btn"
-                type="button"
-                @click="ui.openPlotPicker(field.x, field.y, plot.index)"
-              >
-                ＋ 播种
-              </button>
-            </div>
-          </div>
-
-          <!-- 亲本拖放区 -->
-          <div class="breed-bar">
-            <div
-              class="dropbox"
-              :class="{ filled: !!mother, hover: ghost.drop === 'mother' }"
-              data-drop="mother"
-            >
-              <em>母本框</em>
-              <b>{{ mother ? mother.label : '拖品系小区到这里' }}</b>
-              <button v-if="mother" class="drop-x" type="button" aria-label="清空母本" @click="mother = null">
-                ×
-              </button>
-            </div>
-            <div
-              class="dropbox"
-              :class="{ filled: !!father, hover: ghost.drop === 'father' }"
-              data-drop="father"
-            >
-              <em>父本框</em>
-              <b>{{ father ? father.label : '拖品系小区到这里' }}</b>
-              <button v-if="father" class="drop-x" type="button" aria-label="清空父本" @click="father = null">
-                ×
-              </button>
-            </div>
-            <div class="breed-act">
-              <button
-                class="exec-btn"
-                type="button"
-                :disabled="actionMode === 'none'"
-                @click="executeBreed"
-              >
-                {{ actionLabel }}
-              </button>
-              <button v-if="mother || father" class="clear-btn" type="button" @click="clearSel">清空</button>
-              <span class="breed-hint">{{ actionHint }}</span>
-            </div>
-          </div>
-          <p class="scene-note">一个小区就是一整个品系群体。把小区拖进母本框 / 父本框做品系间杂交（同一个小区放两边 = 自交）。想挑单株变异株，去实验室「小田地」。</p>
+      <!-- 底部操作条 -->
+      <div class="breed-dock">
+        <div class="dock-row">
+          <button
+            class="parent-chip parent-chip--mother"
+            :class="{ filled: !!motherPlot }"
+            type="button"
+            :disabled="!motherPlot"
+            :title="motherPlot ? '点一下清掉母本' : '点田里的小区选作母本'"
+            @click="ui.trialMotherPlot = null"
+          >
+            <em>母本</em>
+            <b>{{ motherPlot ? parentLabel(motherPlot) : '点一块小区' }}</b>
+            <i v-if="motherPlot" aria-hidden="true">×</i>
+          </button>
+          <button
+            class="parent-chip parent-chip--father"
+            :class="{ filled: !!fatherPlot }"
+            type="button"
+            :disabled="!fatherPlot"
+            :title="fatherPlot ? '点一下清掉父本' : '再点一块已种小区当父本'"
+            @click="ui.trialFatherPlot = null"
+          >
+            <em>父本</em>
+            <b>{{ fatherPlot ? parentLabel(fatherPlot) : '可不选（自交）' }}</b>
+            <i v-if="fatherPlot" aria-hidden="true">×</i>
+          </button>
+          <button
+            class="exec-btn"
+            type="button"
+            :disabled="actionMode === 'none'"
+            @click="executeBreed"
+          >
+            {{ actionLabel }}
+          </button>
+          <button class="pool-btn" :class="{ on: poolOpen }" type="button" @click="poolOpen = !poolOpen">
+            种子池 <b>{{ pool.length }}</b>
+          </button>
         </div>
+        <p class="dock-hint">
+          <template v-if="actionMode === 'none'">直接点田里的小区选母本；点空格就能播种</template>
+          <template v-else-if="actionMode === 'self'">再点一块就是杂交；只按「自交留种」也行</template>
+          <template v-else>母本 × 父本 → F1（细胞质随母本）</template>
+        </p>
+      </div>
 
-        <!-- 本试验田独立种子池 -->
-        <aside class="pool-panel">
-          <div class="pool-head">
-            <b>本试验田种子池</b>
-            <span>{{ pool.length }} 批</span>
-          </div>
-          <p class="pool-note">留下的种先进这块田的池子，不进主库；点「投入生产」改个名（或沿用默认），才送进种子库。</p>
-          <div v-if="pool.length" class="pool-list">
-            <div v-for="e in pool" :key="e.id" class="pool-item">
-              <div class="pi-main">
-                <b>{{ e.defaultName }}</b>
-                <span>
-                  {{ getSpecies(e.speciesId).name }} · 纯度 {{ e.purity }}% · 第 {{ e.generation }} 代 ·
-                  {{ originLabel[e.origin] ?? e.origin }} · {{ plotLabel(e.sourcePlot) }} 来源
-                </span>
-                <em>约 {{ e.count }} 粒</em>
-              </div>
-              <button class="promote-btn" type="button" @click="askPromote(e)">投入生产</button>
+      <!-- 本试验田独立种子池（按需拉出，不挡田） -->
+      <aside v-if="poolOpen" class="pool-drawer farm-panel" role="dialog" aria-label="本试验田种子池">
+        <div class="pool-head">
+          <b>本试验田种子池</b>
+          <span>{{ pool.length }} 批</span>
+          <button class="drop-x" type="button" aria-label="收起种子池" @click="poolOpen = false">×</button>
+        </div>
+        <p class="pool-note">留下的种先进这块田的池子，不进主库；点「投入生产」改个名（或沿用默认），才送进种子库。</p>
+        <div v-if="pool.length" class="pool-list">
+          <div v-for="e in pool" :key="e.id" class="pool-item">
+            <div class="pi-main">
+              <b>{{ e.defaultName }}</b>
+              <span>
+                {{ getSpecies(e.speciesId).name }} · 纯度 {{ e.purity }}% · 第 {{ e.generation }} 代 ·
+                {{ originLabel[e.origin] ?? e.origin }} · {{ plotLabel(e.sourcePlot) }} 来源
+              </span>
+              <em>约 {{ e.count }} 粒</em>
             </div>
+            <button class="promote-btn" type="button" @click="askPromote(e)">投入生产</button>
           </div>
-          <p v-else class="pool-empty">空的。把品系小区拖进母本 / 父本框杂交，收的种子先搁这儿。</p>
-        </aside>
-      </div>
-
-      <!-- 拖拽中的幽灵标签 -->
-      <div
-        v-if="ghost.show"
-        class="drag-ghost"
-        :style="{ left: ghost.x + 'px', top: ghost.y + 'px' }"
-      >
-        {{ ghost.label }}
-      </div>
+        </div>
+        <p v-else class="pool-empty">空的。点一块小区当选母本、再点一块当父本，按「杂交留种」；留的种先搁这儿。</p>
+      </aside>
 
       <!-- 投产改名弹窗 -->
       <div v-if="renameTarget" class="rename-mask" @click.self="cancelPromote">
@@ -464,20 +349,20 @@ watch(
   position: fixed;
   inset: 0;
   z-index: 56;
-  display: flex;
-  flex-direction: column;
-  background: radial-gradient(120% 80% at 50% 0%, rgba(197, 236, 255, 0.16), rgba(210, 235, 190, 0.12));
   font-family: var(--font-game);
   pointer-events: none;
   color: var(--ink);
-  overflow: hidden;
 }
+
+/* ---------- 顶部 ---------- */
 .scene-top {
   pointer-events: auto;
+  position: absolute;
+  top: calc(var(--safe-top) + 62px);
+  left: calc(var(--safe-left) + 12px);
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: calc(var(--safe-top) + 10px) calc(var(--safe-right) + 14px) 8px calc(var(--safe-left) + 14px);
 }
 .back-btn {
   min-height: 40px;
@@ -500,351 +385,308 @@ watch(
   display: flex;
   flex-direction: column;
   gap: 1px;
-  min-width: 0;
-  flex: 1;
+  padding: 4px 11px 5px;
+  border-radius: 12px;
+  background: rgba(255, 251, 238, 0.82);
+  border: 2px solid rgba(122, 74, 34, 0.55);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  pointer-events: none;
 }
 .scene-title b {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 900;
   color: var(--brown-800);
+  line-height: 1.2;
 }
 .scene-title span {
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 700;
   color: var(--ink-soft);
+  line-height: 1.3;
 }
-.scene-tag {
-  flex: none;
-  padding: 6px 10px;
-  border-radius: 999px;
-  border: 2px solid #6aae3c;
-  background: #ecf9d8;
-  color: #2f6d19;
-  font-size: 11px;
-  font-weight: 900;
-  white-space: nowrap;
-}
-.scene-body {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  gap: 12px;
-  padding: 4px calc(var(--safe-right) + 14px) calc(var(--safe-bottom) + 12px) calc(var(--safe-left) + 14px);
-}
-.field-wrap {
-  pointer-events: auto;
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  overflow-y: auto;
-  padding: 4px;
-}
-.plot-grid {
-  display: grid;
-  gap: 10px;
-  width: min(100%, 760px);
-  padding: 12px;
-  border-radius: 22px;
-  border: 4px solid #8a5326;
-  background:
-    repeating-linear-gradient(0deg, rgba(122, 74, 34, 0.12) 0 2px, transparent 2px 16px),
-    linear-gradient(180deg, #b98251, #a2673b);
-  box-shadow:
-    inset 0 3px 0 rgba(255, 255, 255, 0.25),
-    0 8px 0 #6e401c,
-    0 18px 28px rgba(40, 30, 15, 0.28);
-}
-.plot-card {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-height: 126px;
-  padding: 7px 8px 8px;
-  border-radius: 14px;
-  border: 2px solid #6b4423;
-  background: linear-gradient(180deg, #7d5231, #6c4527);
-  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.16);
-}
-.plot-card.empty {
-  background: repeating-linear-gradient(45deg, #8b5d38 0 8px, #845733 8px 16px);
-}
-.plot-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-.plot-no {
-  flex: none;
-  padding: 1px 7px;
-  border-radius: 8px;
-  background: #ffe9a8;
-  border: 1.5px solid #b97a12;
-  color: #6b3d00;
-  font-size: 11px;
-  font-weight: 900;
-}
-.plot-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: #fff4da;
-  font-size: 10px;
-  font-weight: 700;
-}
-.group-handle {
-  flex: none;
-  padding: 3px 7px;
-  border-radius: 8px;
-  border: 1.5px solid #d7a95e;
-  background: rgba(255, 246, 220, 0.9);
-  color: #6b3d00;
-  font-family: inherit;
-  font-size: 10px;
-  font-weight: 900;
-  cursor: grab;
-  touch-action: none;
-}
-.slot-row {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 5px;
-  flex: 1;
-  align-content: center;
-}
-.tplant {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 1px;
-  min-height: 74px;
-  padding: 4px 2px;
-  border-radius: 11px;
-  border: 2px solid #dbc08e;
-  background: linear-gradient(180deg, #fffdf3, #f3e2bc);
-  box-shadow: 0 2px 0 rgba(60, 35, 12, 0.4);
-  color: var(--brown-800);
-  cursor: grab;
-  touch-action: none;
-  user-select: none;
-}
-.tplant.mature {
-  border-color: #59b62f;
-  background: linear-gradient(180deg, #fbfff2, #d8f3b4);
-}
-.tplant.selected {
-  box-shadow:
-    0 0 0 2.5px #ffb02e,
-    0 2px 0 rgba(60, 35, 12, 0.4);
-}
-.tplant b {
-  font-size: 10px;
-  font-weight: 900;
-  line-height: 1.1;
-}
-.tplant em {
-  font-style: normal;
-  font-size: 9px;
-  font-weight: 800;
-  color: #3c7a20;
-}
-.tp-ico {
-  display: grid;
-  place-items: center;
-  color: #3c8a22;
-}
-.tplant.ghost-slot {
-  border-style: dashed;
-  border-color: rgba(255, 240, 200, 0.55);
-  background: rgba(255, 245, 215, 0.12);
-  box-shadow: none;
-  color: rgba(255, 240, 200, 0.7);
-  font-size: 9.5px;
-  font-weight: 700;
-  cursor: default;
-}
-.sow-btn {
-  flex: 1;
-  min-height: 62px;
-  border-radius: 11px;
-  border: 2px dashed #e9c98d;
-  background: rgba(255, 246, 220, 0.14);
-  color: #ffefc8;
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 900;
-  cursor: pointer;
-}
-.sow-btn:hover {
-  background: rgba(255, 246, 220, 0.26);
-}
-.breed-bar {
-  display: flex;
-  align-items: stretch;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-  width: min(100%, 760px);
-}
-.dropbox {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 2px;
-  min-width: 172px;
-  flex: 0 1 230px;
-  min-height: 58px;
-  padding: 6px 26px 6px 11px;
-  border-radius: 15px;
-  border: 2.5px dashed #b79260;
-  background: rgba(255, 252, 242, 0.9);
-  box-shadow: 0 3px 0 rgba(122, 74, 34, 0.45);
-  color: var(--ink-soft);
-  transition:
-    border-color 0.12s ease,
-    background 0.12s ease,
-    transform 0.12s ease;
-}
-.dropbox em {
-  font-style: normal;
-  font-size: 10px;
-  font-weight: 800;
-  color: var(--ink-faint);
-}
-.dropbox b {
-  font-size: 12px;
-  font-weight: 900;
-  color: var(--brown-800);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.dropbox.filled {
-  border-style: solid;
-  border-color: #59b62f;
-  background: linear-gradient(180deg, #fbfff2, #e3f7c8);
-}
-.dropbox.hover {
-  border-color: #ff9d2e;
-  background: #fff1c9;
-  transform: translateY(-2px);
-  box-shadow: 0 0 0 3px rgba(255, 178, 46, 0.45);
-}
-.drop-x {
+
+/* ---------- 小区牌子（JS 每帧定位） ---------- */
+.tag-layer {
   position: absolute;
-  top: 5px;
-  right: 5px;
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.plot-tag {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 2px solid #a9741f;
+  background: rgba(255, 248, 226, 0.96);
+  color: #4a3018;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: auto;
+  cursor: pointer;
+  box-shadow: 0 2px 0 rgba(122, 74, 34, 0.55), 0 4px 10px rgba(40, 30, 15, 0.18);
+  will-change: transform;
+}
+.plot-tag b {
+  font-size: 11px;
+  font-weight: 900;
+  color: #8a5326;
+}
+.plot-tag span {
+  font-size: 11px;
+  font-weight: 800;
+}
+.plot-tag.is-empty {
+  border-style: dashed;
+  border-color: #a88862;
+  background: rgba(248, 236, 216, 0.92);
+  color: #7a5a3c;
+}
+.plot-tag.is-hover {
+  border-color: #fffbe8;
+  box-shadow:
+    0 0 0 2px rgba(255, 255, 255, 0.85),
+    0 2px 0 rgba(122, 74, 34, 0.55),
+    0 6px 14px rgba(40, 30, 15, 0.22);
+}
+.plot-tag.is-mother {
+  border-color: #d6417a;
+  background: #ffe4ee;
+  color: #8f1d47;
+}
+.plot-tag.is-father {
+  border-color: #2f7bd6;
+  background: #e2efff;
+  color: #17447e;
+}
+.tag-role {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
-  border: 0;
-  background: rgba(122, 74, 34, 0.16);
-  color: var(--brown-800);
+  font-style: normal;
+  font-size: 9.5px;
+  font-weight: 900;
+  color: #fff;
+}
+.tag-role--mother {
+  background: #e0487f;
+}
+.tag-role--father {
+  background: #2f7bd6;
+}
+
+/* ---------- 底部操作条 ---------- */
+.breed-dock {
+  pointer-events: auto;
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--safe-bottom) + 12px);
+  transform: translateX(-50%);
+  width: min(760px, calc(100% - 20px));
+  box-sizing: border-box;
+  padding: 8px 10px 7px;
+  border-radius: 18px;
+  border: 2.5px solid var(--brown-700);
+  background: rgba(255, 251, 238, 0.86);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow:
+    0 4px 0 rgba(122, 74, 34, 0.7),
+    0 14px 28px rgba(30, 40, 60, 0.22);
+}
+.dock-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.parent-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 40px;
+  padding: 0 9px;
+  border-radius: 12px;
+  border: 2px dashed #c9a273;
+  background: #fffdf5;
+  color: var(--ink-faint);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: default;
+  min-width: 0;
+}
+.parent-chip em {
+  font-style: normal;
+  font-size: 9.5px;
+  font-weight: 900;
+  padding: 2px 5px;
+  border-radius: 7px;
+  background: #f0e2cb;
+  color: #8a6a44;
+  flex: none;
+}
+.parent-chip b {
+  font-size: 11.5px;
+  font-weight: 900;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 126px;
+}
+.parent-chip i {
+  font-style: normal;
   font-size: 13px;
   font-weight: 900;
+  margin-left: 1px;
+  opacity: 0.7;
+}
+.parent-chip.filled {
   cursor: pointer;
 }
-.breed-act {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 6px 8px;
-  flex: 1 1 240px;
-  min-width: 0;
+.parent-chip--mother.filled {
+  border-style: solid;
+  border-color: #d6417a;
+  background: #ffe9f1;
+  color: #8f1d47;
+}
+.parent-chip--mother.filled em {
+  background: #ffd2e2;
+  color: #8f1d47;
+}
+.parent-chip--father.filled {
+  border-style: solid;
+  border-color: #2f7bd6;
+  background: #e8f2ff;
+  color: #17447e;
+}
+.parent-chip--father.filled em {
+  background: #cfe3ff;
+  color: #17447e;
 }
 .exec-btn {
-  min-height: 46px;
-  padding: 0 14px;
-  border-radius: 14px;
-  border: 2.5px solid #2c731b;
+  flex: 1 1 150px;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 2px solid #2c731b;
   background: linear-gradient(180deg, #8ed957, #59b62f);
   box-shadow: 0 3px 0 #2c731b;
   color: #fff;
   font-family: inherit;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 900;
   cursor: pointer;
 }
-.exec-btn:disabled {
-  opacity: 0.55;
-  filter: grayscale(0.35);
-  cursor: not-allowed;
+.exec-btn:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #2c731b;
 }
-.clear-btn {
+.exec-btn:disabled {
+  border-color: #b9a98f;
+  background: #e9e0cf;
+  box-shadow: 0 3px 0 #b9a98f;
+  color: #8f7a5c;
+  cursor: default;
+}
+.pool-btn {
+  flex: none;
   min-height: 40px;
-  padding: 0 10px;
+  padding: 0 11px;
   border-radius: 12px;
-  border: 2px solid var(--brown-600);
-  background: linear-gradient(180deg, #fff8e6, #ffe7b8);
-  color: var(--brown-800);
+  border: 2px solid #6aae3c;
+  background: #f2fce4;
+  color: #2f6d19;
   font-family: inherit;
-  font-size: 11px;
-  font-weight: 800;
+  font-size: 11.5px;
+  font-weight: 900;
   cursor: pointer;
 }
-.breed-hint {
-  flex-basis: 100%;
-  text-align: center;
+.pool-btn b {
+  font-size: 12px;
+  font-weight: 900;
+}
+.pool-btn.on {
+  background: linear-gradient(180deg, #8ed957, #59b62f);
+  border-color: #2c731b;
+  color: #fff;
+}
+.dock-hint {
+  margin: 5px 2px 0;
   font-size: 10px;
   font-weight: 700;
   color: var(--ink-soft);
-}
-.scene-note {
-  margin: 0;
-  font-size: 10px;
-  font-weight: 700;
-  color: var(--ink-soft);
+  line-height: 1.45;
   text-align: center;
 }
-.pool-panel {
+
+/* ---------- 种子池抽屉 ---------- */
+.pool-drawer {
   pointer-events: auto;
-  width: 320px;
-  flex: none;
-  min-height: 0;
+  position: absolute;
+  top: calc(var(--safe-top) + 62px);
+  right: calc(var(--safe-right) + 12px);
+  width: min(320px, calc(100% - 24px));
+  box-sizing: border-box;
+  max-height: min(56dvh, 460px);
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 10px;
-  border-radius: 18px;
-  border: 2.5px solid var(--brown-500);
-  background: rgba(255, 252, 243, 0.94);
-  box-shadow:
-    0 4px 0 rgba(122, 74, 34, 0.55),
-    0 14px 24px rgba(40, 50, 20, 0.18);
-  overflow: hidden;
+  padding: 10px 10px 11px;
+  border-radius: 16px;
+  z-index: 2;
 }
 .pool-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+  gap: 7px;
 }
 .pool-head b {
+  flex: 1;
+  min-width: 0;
   font-size: 13px;
   font-weight: 900;
   color: var(--brown-800);
 }
 .pool-head span {
-  padding: 1px 7px;
+  flex: none;
+  padding: 2px 7px;
   border-radius: 999px;
-  background: #ecf9d8;
+  background: #eefadc;
   border: 1.5px solid #6aae3c;
   color: #2f6d19;
   font-size: 10px;
   font-weight: 900;
+}
+.drop-x {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid #b67840;
+  background: #fff5dd;
+  color: var(--brown-800);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 900;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
 }
 .pool-note {
   margin: 0;
@@ -915,26 +757,14 @@ watch(
   box-shadow: 0 1px 0 #2c731b;
 }
 .pool-empty {
-  margin: 8px 0 0;
+  margin: 2px 0 2px;
   font-size: 11px;
   font-weight: 700;
   color: var(--ink-soft);
   line-height: 1.55;
 }
-.drag-ghost {
-  position: fixed;
-  z-index: 90;
-  transform: translate(-50%, -50%) rotate(-3deg);
-  padding: 5px 10px;
-  border-radius: 10px;
-  border: 2px solid #2c731b;
-  background: #e9fbcf;
-  color: #2f6d19;
-  font-size: 11px;
-  font-weight: 900;
-  pointer-events: none;
-  box-shadow: 0 6px 14px rgba(30, 40, 10, 0.28);
-}
+
+/* ---------- 投产改名弹窗 ---------- */
 .rename-mask {
   position: fixed;
   inset: 0;
@@ -944,6 +774,7 @@ watch(
   justify-content: center;
   padding: 16px;
   background: rgba(24, 30, 42, 0.45);
+  pointer-events: auto;
 }
 .rename-panel {
   width: min(400px, 100%);
@@ -960,12 +791,6 @@ watch(
   font-weight: 900;
   color: var(--brown-800);
 }
-.rn-head .drop-x {
-  position: static;
-  flex: none;
-  width: 28px;
-  height: 28px;
-}
 .rn-desc {
   margin: 0;
   font-size: 11px;
@@ -978,6 +803,7 @@ watch(
 }
 .rn-input {
   width: 100%;
+  box-sizing: border-box;
   min-height: 42px;
   padding: 0 10px;
   border-radius: 12px;
@@ -1008,7 +834,7 @@ watch(
   cursor: pointer;
 }
 .rn-default {
-  border: 2px solid var(--brown-600);
+  border: 2px solid var(--brown-500);
   background: linear-gradient(180deg, #fff8e6, #ffe7b8);
   color: var(--brown-800);
 }
@@ -1019,179 +845,87 @@ watch(
   color: #fff;
 }
 
-/* 相机推进式进出场 */
-.scene-enter-active {
-  transition: opacity 0.32s ease;
-}
-.scene-enter-active .plot-grid {
-  transition:
-    transform 0.5s cubic-bezier(0.2, 0.85, 0.25, 1),
-    opacity 0.4s ease;
-}
-.scene-enter-active .pool-panel,
-.scene-enter-active .breed-bar,
-.scene-enter-active .scene-top {
-  transition:
-    transform 0.42s cubic-bezier(0.2, 0.85, 0.25, 1) 0.06s,
-    opacity 0.35s ease 0.06s;
-}
-.scene-enter-from {
-  opacity: 0;
-}
-.scene-enter-from .plot-grid {
-  transform: scale(0.62) translateY(7%);
-  opacity: 0.1;
-}
-.scene-enter-from .pool-panel {
-  pointer-events: auto;
-  transform: translateX(26px);
-  opacity: 0;
-}
-.scene-enter-from .breed-bar,
-.scene-enter-from .scene-top {
-  transform: translateY(12px);
-  opacity: 0;
-}
+/* ---------- 进出场：只淡入淡出，不整屏缩放 ---------- */
+.scene-enter-active,
 .scene-leave-active {
-  transition: opacity 0.24s ease;
+  transition: opacity 0.26s ease;
 }
-.scene-leave-active .plot-grid {
-  transition: transform 0.26s ease-in;
-}
+.scene-enter-from,
 .scene-leave-to {
   opacity: 0;
 }
-.scene-leave-to .plot-grid {
-  transform: scale(0.84);
-}
 
-@media (max-width: 860px), (max-height: 520px) and (min-width: 640px) {
-  .scene-body {
-    flex-direction: column;
-    overflow-y: auto;
-    gap: 8px;
-  }
-  .field-wrap {
-  pointer-events: auto;
-    overflow: visible;
-    justify-content: flex-start;
-    flex: none;
-  }
-  .plot-grid {
-    padding: 8px;
-    gap: 7px;
-    border-radius: 16px;
-    box-shadow:
-      inset 0 2px 0 rgba(255, 255, 255, 0.25),
-      0 5px 0 #6e401c;
-  }
-  .plot-card {
-    min-height: 102px;
-    padding: 5px 6px 6px;
-  }
-  .tplant {
-    min-height: 58px;
-  }
-  .pool-panel {
-  pointer-events: auto;
-    width: 100%;
-    max-height: 34dvh;
-    flex: none;
-  }
-  .scene-tag {
-    display: none;
-  }
-}
-
-@media (max-width: 520px) {
-  .dropbox {
-    min-width: 0;
-    flex: 1 1 calc(50% - 4px);
-    padding: 5px 24px 5px 8px;
-  }
-  .breed-act {
-    flex-basis: 100%;
-  }
-  .exec-btn {
-    flex: 1;
-  }
-  .plot-card {
-    min-height: 94px;
-  }
-  .tplant {
-    min-height: 52px;
-  }
-  .tp-ico :deep(.app-icon) {
-    width: 18px;
-    height: 18px;
-  }
-}
-
-/* 手机横屏极矮：田块与种子池并排，压缩田块与拖放条让一屏放下 */
-@media (max-height: 520px) and (min-width: 640px) {
-  .scene-body {
-    flex-direction: row;
-    overflow: hidden;
-  }
-  .field-wrap {
-  pointer-events: auto;
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    justify-content: flex-start;
-    gap: 6px;
-  }
-  .plot-grid {
-    gap: 6px;
-    padding: 7px;
-    border-width: 3px;
-    border-radius: 15px;
-  }
-  .plot-card {
-    min-height: 74px;
-    padding: 4px 5px 5px;
-    gap: 3px;
-  }
-  .tplant {
-    min-height: 44px;
-    padding: 2px 1px;
-  }
-  .tp-ico :deep(.app-icon) {
-    width: 16px;
-    height: 16px;
-  }
-  .breed-bar {
-    gap: 6px;
-  }
-  .dropbox {
-    min-height: 46px;
-    flex-basis: 180px;
-    padding: 3px 24px 3px 8px;
-  }
-  .exec-btn {
-    min-height: 38px;
-    padding: 0 10px;
-    font-size: 12px;
-  }
-  .scene-note {
-    display: none;
-  }
-  .pool-panel {
-  pointer-events: auto;
-    width: 260px;
-    max-height: none;
-    flex: none;
-  }
+@media (max-width: 640px) {
   .scene-top {
-    padding-top: calc(var(--safe-top) + 5px);
-    padding-bottom: 4px;
+    top: calc(var(--safe-top) + 104px);
+    left: calc(var(--safe-left) + 8px);
+    gap: 7px;
   }
   .back-btn {
-    min-height: 34px;
+    min-height: 36px;
+    padding: 0 9px;
     font-size: 12px;
   }
+  .scene-title {
+    padding: 3px 8px 4px;
+  }
+  .scene-title b {
+    font-size: 12.5px;
+  }
   .scene-title span {
+    font-size: 9px;
+  }
+  .plot-tag {
+    height: 21px;
+    padding: 0 6px;
+    gap: 3px;
+    font-size: 10px;
+    border-width: 1.5px;
+  }
+  .plot-tag b,
+  .plot-tag span {
+    font-size: 10px;
+  }
+  .tag-role {
+    width: 14px;
+    height: 14px;
+    font-size: 8.5px;
+  }
+  .breed-dock {
+    left: 8px;
+    right: 8px;
+    bottom: calc(var(--safe-bottom) + 8px);
+    width: auto;
+    transform: none;
+    padding: 7px 7px 6px;
+    border-radius: 15px;
+  }
+  .parent-chip {
+    flex: 1 1 calc(50% - 4px);
+    min-height: 36px;
+    padding: 0 7px;
+  }
+  .parent-chip b {
+    max-width: none;
+  }
+  .exec-btn {
+    flex: 1 1 auto;
+    min-height: 38px;
+    font-size: 12px;
+  }
+  .pool-btn {
+    min-height: 38px;
+    padding: 0 9px;
+  }
+  .dock-hint {
     display: none;
+  }
+  .pool-drawer {
+    top: calc(var(--safe-top) + 54px);
+    left: 8px;
+    right: 8px;
+    width: auto;
+    max-height: 44dvh;
   }
 }
 </style>

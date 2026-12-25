@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { trialGrid, trialPlotOffset } from '@/game/core/breed'
+import { trialPatchSize, trialPlotOffset } from '@/game/core/breed'
 import type { TrialPlot } from '@/game/core/types'
 
 const props = defineProps<{
@@ -33,12 +33,7 @@ const patches = computed<Patch[]>(() => {
   })
 })
 
-const patchSize = computed(() => {
-  const { cols } = trialGrid(props.plots.length)
-  // 4 小区（2×2）间距 0.45，垄块不能超过 ~0.4，否则相互穿模
-  const size = cols <= 2 ? 0.36 : 0.32
-  return size
-})
+const patchSize = computed(() => trialPatchSize(props.plots.length))
 </script>
 
 <template>
