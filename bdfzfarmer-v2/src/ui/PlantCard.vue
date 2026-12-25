@@ -67,10 +67,10 @@ const remainText = computed(() => {
   if (!p) return ''
   if (p.stage === 'mature') {
     if (p.inTrial || p.inLabBed) return `种子累积 ${p.seedAccum.toFixed(2)} 粒`
-    return '成熟 · 生产群体 · 即将自动收割'
+    return '熟了 · 生产群体 · 马上自动开割'
   }
   const d = remainingGrowthDays(p)
-  return Number.isFinite(d) ? `剩余约 ${d.toFixed(1)} 游戏日成熟` : '环境不适，停止生长'
+  return Number.isFinite(d) ? `还要约 ${d.toFixed(1)} 天熟` : '环境不对，不长了'
 })
 // 普通农田留种率：0=全卖粮；留种部分作种、其余卖粮（成熟一次性收割）
 const retentionPct = computed(() => Math.round((field.value?.seedRetention ?? 0) * 100))
@@ -127,18 +127,18 @@ const tags = computed(() => {
         <em>倒伏</em>
         <b>{{ Math.round((ph.lodgingRisk ?? 0) * 100) }}%{{ ph.lodged ? ' · 已倒伏（折减）' : '' }}</b>
       </div>
-      <div><em>收割</em><b>成熟自动收割售卖</b></div>
+      <div><em>收割</em><b>熟了自动收割卖钱</b></div>
       <div class="pc-wide">
         <em>群体</em>
         <b v-if="plant.inTrial">试验田小区 · 品系群体约 {{ plant.population ?? 10000 }} 株</b>
         <b v-else-if="plant.inLabBed">实验室小田地 床位 {{ (plant.labBed ?? 0) + 1 }} · 单株</b>
-        <b v-else>本格 {{ siblings.length }}/{{ FIELD_SLOTS }} 单元/亩 · 约 {{ fieldEq }} 株当量（本单元 {{ unit }} 株 · 群体平均）</b>
+        <b v-else>本格 {{ siblings.length }}/{{ FIELD_SLOTS }} 单元 · 约 {{ fieldEq }} 株（本单元 {{ unit }} 株，算群体平均）</b>
       </div>
       <div v-if="isOrdinaryField">
         <em>留种率</em>
         <b>
           {{ retentionPct }}% · 卖粮 {{ 100 - retentionPct }}% ·
-          {{ retentionPct > 0 ? (autoSowOn ? '留种自动播种' : '留种入种子库') : '不留种' }}
+          {{ retentionPct > 0 ? (autoSowOn ? '留种自动回播' : '留种进库') : '不留种' }}
         </b>
       </div>
       <div><em>受损株</em><b>约 {{ Math.round((ph.pestDamage + ph.diseaseDamage) * unit) }} 株当量</b></div>
@@ -181,7 +181,7 @@ const tags = computed(() => {
       <button
         class="farm-btn farm-btn--green farm-btn--sm pc-lab-btn"
         type="button"
-        title="把材料送到相邻/可用实验室：花药培养（需生长期 50%~99%）或茎尖快繁"
+        title="送进实验室做花药培养（要生长期 50%~99%）或茎尖快繁"
         @click="ui.openLabSampling(plant.id)"
       >
         <AppIcon name="flask" :size="15" />
@@ -191,7 +191,7 @@ const tags = computed(() => {
 
     <div class="pc-foot">
       <span>{{ remainText }}</span>
-      <span>基因型未知（需检测揭示）</span>
+      <span>基因型还没查（得上检测台）</span>
     </div>
   </section>
 </template>

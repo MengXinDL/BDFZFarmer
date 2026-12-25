@@ -25,32 +25,32 @@ export interface GuideStepDef {
 export const GUIDE_STEPS: GuideStepDef[] = [
   {
     id: 'pan',
-    title: '拖动地图',
+    title: '四处走走',
     reward: { money: 6000 },
   },
   {
     id: 'zoom',
-    title: '缩放视野',
+    title: '看仔细点',
     reward: { money: 6000 },
   },
   {
     id: 'select-origin',
-    title: '选中主岛',
+    title: '认下这块地',
     reward: { money: 6000 },
   },
   {
     id: 'plant-seed',
-    title: '种下第一株',
+    title: '种下狗尾草',
     reward: { money: 6000 },
   },
   {
     id: 'view-card',
-    title: '看看作物详情',
+    title: '翻翻底细',
     reward: { money: 6000 },
   },
   {
     id: 'buy-neighbor',
-    title: '买下第一块新岛',
+    title: '再买一块岛',
     reward: { money: 6000, starterSeeds: 27, knowledge: 11000 },
   },
 ]

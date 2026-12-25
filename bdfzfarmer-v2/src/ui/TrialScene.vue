@@ -76,16 +76,16 @@ const actionMode = computed<'none' | 'self' | 'cross'>(() => {
 const actionLabel = computed(() => {
   if (actionMode.value === 'none') return '拖入母本框 / 父本框'
   if (actionMode.value === 'self') return '自交留种'
-  return `杂交留种（-${CROSS_KNOWLEDGE_COST} 知识）`
+  return `杂交留种（花 ${CROSS_KNOWLEDGE_COST} 知识）`
 })
 const actionHint = computed(() => {
   if (actionMode.value === 'none') return '把品系小区拖到下面两个框里'
   if (actionMode.value === 'self') {
     return father.value
       ? '同一株 / 同一列放两边 = 自交'
-      : '母本单独框 = 自交；再拖一株不同父本到右框可杂交'
+      : '母本框单放 = 自交；右框再拖个不同父本就能杂交'
   }
-  return '母本 × 父本 → F1（母系细胞质）'
+  return '母本 × 父本 → F1（细胞质随母本）'
 })
 
 function clearSel() {
@@ -273,7 +273,7 @@ watch(
           <b>试验田近景</b>
           <span>Lv{{ trial.level }} · ({{ field.x }}, {{ field.y }}) · 小区 {{ plots.length }} 个</span>
         </div>
-        <div class="scene-tag">种子池 {{ pool.length }} 批（本田独立）</div>
+        <div class="scene-tag">种子池 {{ pool.length }} 批（这块田自己的）</div>
       </header>
 
       <div class="scene-body">
@@ -393,7 +393,7 @@ watch(
               <span class="breed-hint">{{ actionHint }}</span>
             </div>
           </div>
-          <p class="scene-note">每个小区是一个品系群体；把小区拖入母本框 / 父本框做品系间杂交（同一小区放两边 = 自交）。需要单株选育变异株，请去实验室「小田地」。</p>
+          <p class="scene-note">一个小区就是一整个品系群体。把小区拖进母本框 / 父本框做品系间杂交（同一个小区放两边 = 自交）。想挑单株变异株，去实验室「小田地」。</p>
         </div>
 
         <!-- 本试验田独立种子池 -->
@@ -402,7 +402,7 @@ watch(
             <b>本试验田种子池</b>
             <span>{{ pool.length }} 批</span>
           </div>
-          <p class="pool-note">留种只进本池、不进球库；点「投入生产」可改名（或沿用默认名）后进入主种子库。</p>
+          <p class="pool-note">留下的种先进这块田的池子，不进主库；点「投入生产」改个名（或沿用默认），才送进种子库。</p>
           <div v-if="pool.length" class="pool-list">
             <div v-for="e in pool" :key="e.id" class="pool-item">
               <div class="pi-main">
@@ -416,7 +416,7 @@ watch(
               <button class="promote-btn" type="button" @click="askPromote(e)">投入生产</button>
             </div>
           </div>
-          <p v-else class="pool-empty">还是空的——把品系小区拖到母本/父本框做杂交，收的种子会先存到这里。</p>
+          <p v-else class="pool-empty">空的。把品系小区拖进母本 / 父本框杂交，收的种子先搁这儿。</p>
         </aside>
       </div>
 
@@ -438,7 +438,7 @@ watch(
           </div>
           <p class="rn-desc">
             批次 <b>{{ renameTarget.defaultName }}</b> · {{ renameTarget.count }} 粒 ·
-            {{ getSpecies(renameTarget.speciesId).name }}。改名后进入主种子库，可在大田播种。
+            {{ getSpecies(renameTarget.speciesId).name }}。改不改名都行，进去就能在大田播。
           </p>
           <input
             v-model="renameValue"

@@ -75,7 +75,7 @@ describe('引导配置与奖励', () => {
       'view-card',
       'buy-neighbor',
     ])
-    expect(guideStepDef('zoom').title).toBe('缩放视野')
+    expect(guideStepDef('zoom').title).toBe('看仔细点')
     expect(nextGuideStep('pan')).toBe('zoom')
     expect(nextGuideStep('select-origin')).toBe('plant-seed')
     expect(nextGuideStep('view-card')).toBe('buy-neighbor')

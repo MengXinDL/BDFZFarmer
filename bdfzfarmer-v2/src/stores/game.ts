@@ -35,6 +35,7 @@ import {
   type PlantResult,
 } from '@/game/core/plants'
 import { getSpecies } from '@/game/config/species'
+import { DEFAULT_NICKNAME } from '@/game/config/mentor'
 import { introduceGermplasm as introduceGermplasmCore } from '@/game/core/germplasm'
 import { SCENE_TIME_SCALE, offlineEffectiveSeconds } from '@/game/core/time'
 import {
@@ -144,7 +145,7 @@ export const useGameStore = defineStore('game', {
 
     setNickname(name: string) {
       const n = name.trim().slice(0, 12)
-      this.dialogue.nickname = n || '小研究员'
+      this.dialogue.nickname = n || DEFAULT_NICKNAME
       this.persist()
     },
 
@@ -201,7 +202,7 @@ export const useGameStore = defineStore('game', {
       return true
     },
 
-    skipGuide(): void {
+    skipGuide(opts: { silent?: boolean } = {}): void {
       if (this.tutorial.mode !== 'guided') return
       const rest = remainingGuideReward(this.tutorial)
       grantReward(this, rest)
@@ -211,7 +212,9 @@ export const useGameStore = defineStore('game', {
       this.tutorial.guideSkipped = true
       this.tutorial.tasks.T1 = 'active'
       const ui = useUiStore()
-      ui.playDialogue(['guide-skip', 'guide-skip-follow'], { liteSkip: false, replaceGuide: true, replaceAll: true })
+      if (!opts.silent) {
+        ui.playDialogue(['guide-skip-follow'], { liteSkip: false, replaceGuide: true, replaceAll: true })
+      }
       ui.toast('已跳过引导 · 奖励已全部照发', 'info')
       this.persist()
     },

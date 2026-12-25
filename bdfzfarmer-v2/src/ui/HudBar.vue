@@ -47,8 +47,8 @@ function replayHint() {
 function askReset() {
   ui.settingsOpen = false
   ui.ask({
-    title: '重置存档？',
-    text: '将清空当前浮岛、经费、种子与引导进度，重新回到开场。',
+    title: '把存档抹了？',
+    text: '浮岛、经费、种子、引导进度全清，重新从门口开始。',
     confirmText: '重置存档',
     danger: true,
     onConfirm: () => {
@@ -98,7 +98,7 @@ function askReset() {
           class="res res-seed"
           :class="{ 'is-on': ui.seedLibraryOpen }"
           type="button"
-          title="打开种子库：查看批次、售卖种子"
+          title="打开种子库：看看存货，卖点种子"
           aria-label="种子库"
           @click="toggleLibrary"
         >
@@ -108,7 +108,7 @@ function askReset() {
         <button
           class="res res-clock"
           type="button"
-          :title="`点击切换游戏倍速（当前 ×${game.userSpeed}）`"
+          :title="`点一下换倍速（眼下 ×${game.userSpeed}）`"
           aria-label="切换游戏倍速"
           @click="game.cycleSpeed()"
         >
@@ -170,14 +170,14 @@ function askReset() {
     </div>
 
     <label class="set-row">
-      <span>博导对话频率</span>
+      <span>博导话痨程度</span>
       <select v-model="freq">
         <option value="full">完整</option>
         <option value="lite">精简</option>
         <option value="off">关闭</option>
       </select>
     </label>
-    <p class="set-hint">完整：提示台词全播；精简：只留开场与关键提示；关闭：不弹对话。</p>
+    <p class="set-hint">完整：博导句句不落；精简：只听开场和要紧的；关闭：把嘴闭上。</p>
     <p class="set-hint">点顶栏时钟切换 ×1 / ×2 / ×4 倍速。</p>
 
     <button class="farm-btn farm-btn--cream set-btn" type="button" @click="replayHint">

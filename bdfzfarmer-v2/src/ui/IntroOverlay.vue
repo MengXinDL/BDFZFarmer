@@ -8,7 +8,7 @@ import AppIcon from './AppIcon.vue'
 
 const game = useGameStore()
 const ui = useUiStore()
-const name = ref(game.dialogue.nickname || '小研究员')
+const name = ref(game.dialogue.nickname || '研究员')
 
 function submit() {
   ui.finishIntro(name.value)
@@ -30,11 +30,11 @@ function submit() {
         </div>
       </div>
 
-      <p class="lead">“别站门口了，进来。我这儿缺个帮手。”</p>
+      <p class="lead">“别站门口了，进来。”</p>
 
       <label class="name-row">
         <span class="name-label">我喊你什么</span>
-        <input v-model="name" maxlength="12" placeholder="小研究员" @keyup.enter="submit" />
+        <input v-model="name" maxlength="12" placeholder="研究员" @keyup.enter="submit" />
       </label>
 
       <button type="button" class="farm-btn enter-btn" @click="submit">

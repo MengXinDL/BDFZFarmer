@@ -66,8 +66,8 @@ export function taskProgress(state: GameState, id: TaskId): TaskProgress | null 
     const labs = labCount(state)
     const mature = maturePlantCount(state)
     const steps: TaskStep[] = [
-      { label: '建 1 座实验室', done: labs >= 1, count: Math.min(1, labs), target: 1 },
-      { label: '让 1 株作物长到成熟', done: mature >= 1, count: Math.min(1, mature), target: 1 },
+      { label: '盖 1 座实验室', done: labs >= 1, count: Math.min(1, labs), target: 1 },
+      { label: '种活 1 株，等它成熟', done: mature >= 1, count: Math.min(1, mature), target: 1 },
     ]
     return { steps, ready: steps.every((s) => s.done) }
   }
@@ -75,9 +75,9 @@ export function taskProgress(state: GameState, id: TaskId): TaskProgress | null 
     const tc = trialCounts(state)
     const harvested = trialHarvestCount(state)
     const steps: TaskStep[] = [
-      { label: '建 1 块试验田', done: tc.trials >= 1, count: Math.min(1, tc.trials), target: 1 },
-      { label: '在试验田播下 1 个小区', done: tc.plantedPlots >= 1, count: Math.min(1, tc.plantedPlots), target: 1 },
-      { label: '从试验田留种 1 次', done: harvested >= 1, count: Math.min(1, harvested), target: 1 },
+      { label: '圈 1 块试验田', done: tc.trials >= 1, count: Math.min(1, tc.trials), target: 1 },
+      { label: '在试验田撒下 1 个小区', done: tc.plantedPlots >= 1, count: Math.min(1, tc.plantedPlots), target: 1 },
+      { label: '从试验田留 1 次种', done: harvested >= 1, count: Math.min(1, harvested), target: 1 },
     ]
     return { steps, ready: steps.every((s) => s.done) }
   }

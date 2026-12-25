@@ -395,7 +395,7 @@ function fmtDays(sec: number): string {
               class="sow-btn sow-btn--thin"
               type="button"
               :disabled="guided || cropCount <= 0"
-              title="间苗：移除最后播下的 1 个单元（降低密度/病虫害与倒伏风险）"
+              title="间苗：拔掉最后播的 1 个单元（稀一点，少招虫、少倒伏）"
               @click="thinOne"
             >
               － 间苗（去 1 单元）
@@ -416,11 +416,11 @@ function fmtDays(sec: number): string {
             />
             <b class="retention-val">{{ retentionPct }}%</b>
             <span class="retention-note">
-              {{ retentionPct > 0 ? `成熟后留 ${retentionPct}% 作种 · 卖 ${100 - retentionPct}% 换经费` : '全卖粮，不留种（成熟收割后田空出）' }}
+              {{ retentionPct > 0 ? `熟了留 ${retentionPct}% 当种 · 其余 ${100 - retentionPct}% 卖钱` : '全卖了，不留种（熟了一割，地就空了）' }}
             </span>
             <label class="autosow-toggle">
               <input type="checkbox" :checked="autoSowOn" @change="onAutoSowChange" />
-              <span>留种后自动播种回本格</span>
+              <span>留种后自动回播本格</span>
             </label>
           </div>
         </div>
@@ -428,12 +428,12 @@ function fmtDays(sec: number): string {
         <div class="kvs">
           <div><em>播种单元</em><b>{{ cropCount }}/{{ FIELD_SLOTS }}（空 {{ FIELD_SLOTS - cropCount }} 单元）</b></div>
           <div><em>群体当量</em><b>约 {{ cropEq }} 株（每单元当量 {{ cropUnit }} 株）</b></div>
-          <div><em>预计卖粮</em><b>¥{{ fmtAmount(cropHarvestMoney) }}/季（成熟一次性收割）</b></div>
+          <div><em>预计卖粮</em><b>¥{{ fmtAmount(cropHarvestMoney) }}/季（熟了才收）</b></div>
           <div>
             <em>留种率</em>
-            <b>{{ retentionPct }}%{{ retentionPct > 0 ? ` · 预计留种 ${cropRetainSeeds} 粒/季` : '（全卖粮）' }}</b>
+            <b>{{ retentionPct }}%{{ retentionPct > 0 ? ` · 一季约 ${cropRetainSeeds} 粒` : '（全卖粮）' }}</b>
           </div>
-          <div><em>留种去向</em><b>{{ autoSowOn ? '默认自动播种回本格' : '不自动播种（入种子库）' }}</b></div>
+          <div><em>留种去向</em><b>{{ autoSowOn ? '默认回播本格' : '不回播（进种子库）' }}</b></div>
           <div><em>倒伏风险</em><b>{{ lodgingRiskPct }}%</b></div>
           <div><em>间行混种</em><b>{{ diversityFactor < 1 ? '病虫压力已降低' : '单一品系' }}</b></div>
           <div><em>本格虫害压力</em><b>{{ pestPressurePct }}%</b></div>
@@ -473,15 +473,15 @@ function fmtDays(sec: number): string {
             <div><em>阶段</em><b>{{ stageLabel }} {{ Math.floor(plant.growth * 100) }}%</b></div>
             <div><em>熟期</em><b>{{ ph.growthDays.toFixed(1) }} 游戏日</b></div>
             <div><em>株高</em><b>{{ ph.height.toFixed(1) }} cm</b></div>
-            <div><em>一季产粮</em><b>¥{{ fmtAmount(harvestGrainValue(plant, game.gameDaySeconds)) }}（成熟售卖）</b></div>
+            <div><em>一季产粮</em><b>¥{{ fmtAmount(harvestGrainValue(plant, game.gameDaySeconds)) }}（熟了卖）</b></div>
             <div><em>一季种子</em><b>约 {{ harvestSeedYield(plant, game.gameDaySeconds) }} 粒</b></div>
             <div><em>环境系数</em><b>×{{ ph.envFactor.combined.toFixed(2) }}</b></div>
             <div>
               <em>倒伏风险</em>
               <b>{{ Math.round(ph.lodgingRisk * 100) }}%{{ ph.lodged ? ' · 已倒伏（产出/产种已折减）' : '' }}</b>
             </div>
-            <div><em>收割</em><b>成熟自动收割 · {{ autoSowOn ? '留种自动播种' : '不自动播种' }}</b></div>
-            <div><em>生产群体系</em><b>群体平均，不可作育种亲本</b></div>
+            <div><em>收割</em><b>熟了自动收 · {{ autoSowOn ? '留种自动回播' : '不回播' }}</b></div>
+            <div><em>生产群体</em><b>算平均，不能当亲本</b></div>
             <div><em>杂种优势</em><b>+{{ (ph.heterosisPct ?? 0).toFixed(0) }}%</b></div>
             <div><em>进程</em><b>{{ remainText }}</b></div>
           </div>
@@ -585,8 +585,8 @@ function fmtDays(sec: number): string {
           <div><em>小区数</em><b>{{ trial.plots.length }} 个</b></div>
           <div><em>已播小区</em><b>{{ trialPlanted }} 个</b></div>
           <div><em>升级费用</em><b>¥{{ fmtAmount(trialUpCost) }}（→ {{ trial.plots.length * 2 }} 小区）</b></div>
-          <div><em>产出</em><b>不产经费，只出数据与留种材料</b></div>
-          <div><em>播种</em><b>每小区 1 个品系（约 1 万株群体）</b></div>
+          <div><em>产出</em><b>不挣钱，只出数据和留种材料</b></div>
+          <div><em>播种</em><b>每小区 1 个品系、约 1 万株</b></div>
           <div><em>相邻实验室</em><b>{{ adjacentLabCount }} 座（四邻；取材送往这里）</b></div>
         </div>
         <div v-if="plotSummary.length" class="fold-sub">

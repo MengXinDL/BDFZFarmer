@@ -18,7 +18,7 @@ export const SPECIES: Record<string, SpeciesDef> = {
     base: { yield: 56, seedYield: 0.009, growthDays: 4, height: 60 },
     temp: { lo: 0.5, mid: 1.4, hi: 2.5 },
     moist: { lo: 0.2, mid: 0.48, hi: 0.78 },
-    description: '野生狗尾草，本站的起点种质；小粒、易落粒，但适应力强。',
+    description: '野地里薅来的狗尾草，你全部的家底。粒小、爱掉粒，好在命硬。',
   },
   giantFoxtail: {
     id: 'giantFoxtail',
@@ -29,7 +29,7 @@ export const SPECIES: Record<string, SpeciesDef> = {
     base: { yield: 178, seedYield: 0.02, growthDays: 5, height: 90 },
     temp: { lo: 0.5, mid: 1.45, hi: 2.6 },
     moist: { lo: 0.18, mid: 0.46, hi: 0.78 },
-    description: '由狗尾草多代选择而来：大穗、大粒、不落粒的驯化型。',
+    description: '狗尾草挑了几代留下来的：穗大、粒大、不掉粒，总算像个庄稼了。',
   },
   goatgrass: {
     id: 'goatgrass',
@@ -40,7 +40,7 @@ export const SPECIES: Record<string, SpeciesDef> = {
     base: { yield: 44, seedYield: 0.007, growthDays: 5, height: 50 },
     temp: { lo: 0.1, mid: 1.2, hi: 2.3 },
     moist: { lo: 0.12, mid: 0.32, hi: 0.62 },
-    description: '拟斯卑尔脱山羊草：B 染色体组供体，与一粒小麦远缘杂交可合成二粒小麦。',
+    description: '拟斯卑尔脱山羊草：B 组的供体，跟一粒小麦远缘杂交能凑出二粒小麦。',
   },
   aegilopsTauschii: {
     id: 'aegilopsTauschii',
@@ -51,7 +51,7 @@ export const SPECIES: Record<string, SpeciesDef> = {
     base: { yield: 39, seedYield: 0.006, growthDays: 5, height: 45 },
     temp: { lo: 0.1, mid: 1.3, hi: 2.4 },
     moist: { lo: 0.08, mid: 0.28, hi: 0.58 },
-    description: '粗山羊草（节节麦）：D 染色体组供体，普通小麦起源的最后一块拼图。',
+    description: '粗山羊草，也就是节节麦：D 组供体，普通小麦拼图的最后一块。',
   },
   wildEinkorn: {
     id: 'wildEinkorn',
@@ -62,7 +62,7 @@ export const SPECIES: Record<string, SpeciesDef> = {
     base: { yield: 67, seedYield: 0.011, growthDays: 5, height: 80 },
     temp: { lo: 0.3, mid: 1.3, hi: 2.3 },
     moist: { lo: 0.15, mid: 0.38, hi: 0.68 },
-    description: '野生一粒小麦（AA）：穗小易落粒，是小麦驯化链的 A 组起点。',
+    description: '野生一粒小麦（AA）：穗小、一碰就掉粒，小麦家的 A 组老祖宗。',
   },
   einkorn: {
     id: 'einkorn',
@@ -73,7 +73,7 @@ export const SPECIES: Record<string, SpeciesDef> = {
     base: { yield: 144, seedYield: 0.02, growthDays: 5, height: 95 },
     temp: { lo: 0.35, mid: 1.35, hi: 2.4 },
     moist: { lo: 0.15, mid: 0.38, hi: 0.68 },
-    description: '驯化型一粒小麦：不落粒、粒大，但仍是二倍体。',
+    description: '被驯过的一粒小麦：不掉粒、粒大，可惜还是个二倍体。',
   },
   wildEmmer: {
     id: 'wildEmmer',
@@ -84,7 +84,7 @@ export const SPECIES: Record<string, SpeciesDef> = {
     base: { yield: 244, seedYield: 0.031, growthDays: 6, height: 100 },
     temp: { lo: 0.35, mid: 1.4, hi: 2.5 },
     moist: { lo: 0.15, mid: 0.4, hi: 0.72 },
-    description: '异源四倍体野生二粒（AABB）：野生一粒 × 山羊草的不育 F1 经加倍而来，刚合成时部分不育。',
+    description: '野生二粒（AABB）：野生一粒 × 山羊草的不育 F1 加倍来的，刚出生时还半不育。',
   },
   emmer: {
     id: 'emmer',
@@ -95,7 +95,7 @@ export const SPECIES: Record<string, SpeciesDef> = {
     base: { yield: 444, seedYield: 0.05, growthDays: 6, height: 110 },
     temp: { lo: 0.35, mid: 1.4, hi: 2.5 },
     moist: { lo: 0.14, mid: 0.4, hi: 0.72 },
-    description: '驯化型二粒小麦（AABB）：粒大、不落粒，是小麦驯化与 D 组渗入的桥梁。',
+    description: '驯化过的二粒小麦（AABB）：粒大不掉粒，是小麦往上爬、跟 D 组打交道的跳板。',
   },
   breadWheat: {
     id: 'breadWheat',
@@ -106,7 +106,7 @@ export const SPECIES: Record<string, SpeciesDef> = {
     base: { yield: 944, seedYield: 0.089, growthDays: 7, height: 100 },
     temp: { lo: 0.3, mid: 1.4, hi: 2.6 },
     moist: { lo: 0.15, mid: 0.4, hi: 0.72 },
-    description: '异源六倍体普通小麦（AABBDD）：二粒小麦 × 节节麦加倍合成，三组各自配对后稳定可育。',
+    description: '六倍体普通小麦（AABBDD）：二粒小麦 × 节节麦加倍凑齐，三组各配各的，结实稳当。',
   },
   wildRice: {
     id: 'wildRice',
@@ -117,7 +117,7 @@ export const SPECIES: Record<string, SpeciesDef> = {
     base: { yield: 78, seedYield: 0.013, growthDays: 6, height: 100 },
     temp: { lo: 1.1, mid: 2.1, hi: 3.2 },
     moist: { lo: 0.45, mid: 0.8, hi: 1.0000001 },
-    description: '普通野生稻：喜温喜水，是栽培稻的祖先。',
+    description: '普通野生稻：怕冷、爱水，栽培稻的老祖宗。',
   },
   weedyRice: {
     id: 'weedyRice',
@@ -128,7 +128,7 @@ export const SPECIES: Record<string, SpeciesDef> = {
     base: { yield: 56, seedYield: 0.011, growthDays: 6, height: 110 },
     temp: { lo: 1.0, mid: 2.0, hi: 3.1 },
     moist: { lo: 0.4, mid: 0.75, hi: 1.0000001 },
-    description: '野生近缘分离系：落粒强、分蘖多，可用于导入抗逆基因。',
+    description: '杂草稻：落粒凶、分蘖多，野生近缘，能往栽培稻里塞抗逆基因。',
   },
   indica: {
     id: 'indica',
@@ -139,7 +139,7 @@ export const SPECIES: Record<string, SpeciesDef> = {
     base: { yield: 356, seedYield: 0.044, growthDays: 6, height: 105 },
     temp: { lo: 1.5, mid: 2.4, hi: 3.3 },
     moist: { lo: 0.5, mid: 0.8, hi: 1.0000001 },
-    description: '籼稻：耐热耐湿、长粒，适合温暖湿润的浮岛。',
+    description: '籼稻：耐热耐湿、粒长，热带湿气里长得舒坦。',
   },
   japonica: {
     id: 'japonica',
@@ -150,7 +150,7 @@ export const SPECIES: Record<string, SpeciesDef> = {
     base: { yield: 333, seedYield: 0.044, growthDays: 7, height: 95 },
     temp: { lo: 0.6, mid: 1.6, hi: 2.6 },
     moist: { lo: 0.45, mid: 0.78, hi: 1.0000001 },
-    description: '粳稻：耐寒、短粒，适合温带偏凉气候。',
+    description: '粳稻：耐寒、粒短，凉快地方更合它胃口。',
   },
   hybridRice: {
     id: 'hybridRice',
@@ -161,7 +161,7 @@ export const SPECIES: Record<string, SpeciesDef> = {
     base: { yield: 511, seedYield: 0.05, growthDays: 6.5, height: 105 },
     temp: { lo: 0.9, mid: 2.0, hi: 3.1 },
     moist: { lo: 0.45, mid: 0.8, hi: 1.0000001 },
-    description: '籼 × 粳的亚种间杂交稻：F1 具杂种优势，F2 会分离；后期可用不育系制种。',
+    description: '籼 × 粳的亚种间杂交稻：F1 有杂种优势，F2 就散架；往后得靠不育系制种。',
   },
 }
 

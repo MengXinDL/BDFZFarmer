@@ -174,7 +174,7 @@ export function createInitialState(worldSeed = 2026): GameState {
       tasks,
       readHelp: [],
     },
-    dialogue: { seen: [], nickname: '小研究员', choices: {} },
+    dialogue: { seen: [], nickname: '研究员', choices: {} },
     settings: { dialogueFrequency: 'full' },
     lastTickAt: now,
     createdAt: now,

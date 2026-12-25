@@ -130,14 +130,14 @@ function close() {
       </div>
       <p class="hint">
         <template v-if="picker.bedIndex !== undefined">
-          床位播 1 粒 → 1 株单株（保留个体差异）；成熟后可自交/杂交留种，挑出变异株扩繁。
+          一床一粒、长成一株（各是个体，有差异）。熟了能自交或杂交留种，变异株挑出来扩繁。
         </template>
         <template v-else-if="picker.plotIndex !== undefined">
-          小区播 1 粒 → 1 个品系群体（约 1 万株，按品系平均表现）；用于品系间杂交，不产经费。
+          一区一粒 → 一整个品系群体（约 1 万株，看平均表现）。拿来跟别的品系杂交，不挣钱。
         </template>
         <template v-else>
-          1 粒种子 = 1 个播种单元（麦子 1 单元 = 1 万株；每格 4×4 共 {{ FIELD_SLOTS }} 单元，还剩 {{ freeSlots }} 个单元）。
-          点种子播 1 单元可连续点；先选每亩播种量再按「播到方案」一次播完（逐粒扣种）——过密（>8 单元）会提高倒伏率，也会放大病虫害。
+          一粒种子占一个单元（麦子一个单元一万株；一格 4×4 共 {{ FIELD_SLOTS }} 个单元，还剩 {{ freeSlots }} 个）。
+          一次点一粒、能连着点；也可以先定每亩播多少，再按「播到方案」一口气播完（一粒粒扣）。塞太密（超过 8 个单元）容易倒伏，还招虫招病。
         </template>
       </p>
       <div v-if="picker.plotIndex === undefined && !isBed" class="density-row" role="group" aria-label="每亩播种量">
@@ -185,7 +185,7 @@ function close() {
             class="lot-fill"
             type="button"
             :disabled="guided || lot.count <= 0 || freeSlots <= 0"
-            :title="guided ? '引导期先亲手种 1 单元' : `按每亩方案播到 ${targetUnits} 单元（本次 ${Math.min(lot.count, targetCount)} 粒，逐粒扣种）`"
+            :title="guided ? '先自己动手种 1 个单元' : `按方案播到 ${targetUnits} 个单元（这次 ${Math.min(lot.count, targetCount)} 粒，一粒粒扣）`"
             @click="fill(lot.id)"
           >
             <span>{{ guidingText }}</span>
@@ -193,7 +193,7 @@ function close() {
           </button>
         </div>
       </div>
-      <div v-else class="empty">还没有任何种子</div>
+      <div v-else class="empty">一粒种子都没有</div>
       <button v-if="picker.plotIndex === undefined && !isBed" class="done-btn" type="button" @click="close">
         完成 · 本格 {{ filled }}/{{ FIELD_SLOTS }} 单元/亩
       </button>

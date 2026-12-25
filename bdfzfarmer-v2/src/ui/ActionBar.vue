@@ -331,7 +331,7 @@ function colorHex(landType: number): string {
   <div v-if="!ui.labScene" ref="wrapRef" class="action-wrap" :class="{ 'has-panel': !!selected, 'has-folds': foldsVisible }">
     <div v-if="!selected" class="hint-pill">
       <span class="hint-ico"><AppIcon name="sprout" :size="18" /></span>
-      <span>拖动平移 · 双指/滚轮缩放 · 点按浮岛、作物或云中虚影</span>
+      <span>拖一拖 · 双指或滚轮缩放 · 点浮岛、庄稼或云里那块虚影</span>
     </div>
 
     <!-- 已解锁的浮岛格 -->
@@ -356,7 +356,7 @@ function colorHex(landType: number): string {
           <div v-if="plantBlock" class="blocked">{{ plantBlock }}</div>
           <div v-else-if="trialBlock" class="blocked">{{ trialBlock }}</div>
           <div v-else-if="labBlock" class="blocked">{{ labBlock }}</div>
-          <div v-else class="line3">种植作物，或建试验田 / 实验室（一格只能选一样）</div>
+          <div v-else class="line3">想种庄稼，或者盖试验田 / 实验室，挑一样（一块地只干一件事）</div>
         </div>
         <div class="btns">
           <button
@@ -418,7 +418,7 @@ function colorHex(landType: number): string {
             <span>预计卖粮 ¥{{ fmtAmount(sumHarvestMoney) }}/季</span>
             <template v-if="actionRetentionPct > 0">
               <span class="dot-sep">·</span>
-              <span class="retention-mini">留种 {{ actionRetentionPct }}%（约 {{ actionRetainSeeds }} 粒{{ actionAutoSow ? ' · 自动播种' : '' }}）</span>
+              <span class="retention-mini">留种 {{ actionRetentionPct }}%（约 {{ actionRetainSeeds }} 粒{{ actionAutoSow ? ' · 自动回播' : '' }}）</span>
             </template>
             <template v-if="actionLodgingPct > 0">
               <span class="dot-sep">·</span>
@@ -426,11 +426,11 @@ function colorHex(landType: number): string {
             </template>
           </div>
           <div v-if="matureCount === fieldCount" class="line3">
-            已成熟 · 每单元当量 {{ fieldUnit }} 株 · 生长到成熟即可收割售卖
+            熟了 · 每单元约 {{ fieldUnit }} 株 · 长到这一步就能收割卖钱
           </div>
           <div v-else-if="ffInfo.reason" class="blocked">{{ ffInfo.reason }}</div>
           <div v-else class="line3">
-            未熟株最快约 {{ fieldRemainDays.toFixed(1) }} 游戏日成熟 · 每单元当量 {{ fieldUnit }} 株
+            还早，最快约 {{ fieldRemainDays.toFixed(1) }} 天熟 · 每单元约 {{ fieldUnit }} 株
           </div>
         </div>
         <div class="btns">
@@ -472,15 +472,15 @@ function colorHex(landType: number): string {
           <div class="line2">
             <span>小区 {{ trialPlots.length }} 个（Lv{{ trialLevel + 1 }} → {{ trialPlotCount(trialLevel + 1) }} 个）</span>
             <span class="dot-sep">·</span>
-            <span>不产经费，只出数据与留种材料</span>
+            <span>不挣钱，只出数据和留种材料</span>
             <span class="dot-sep">·</span>
             <span>相邻实验室 {{ adjacentLabs }} 座</span>
           </div>
           <div v-if="trialUpgradeInfo.reason" class="blocked">{{ trialUpgradeInfo.reason }}</div>
-          <div v-else class="line3">「详细查看」拖拽品系到亲本框杂交；「小区」看各小区播种与留种</div>
+          <div v-else class="line3">「详细查看」里把品系拖进亲本框杂交；「小区」看各行种了啥、留了多少</div>
         </div>
         <div class="btns">
-          <button class="farm-btn farm-btn--green" type="button" title="进入试验田近景：选择品系小区拖入母本/父本框杂交" @click="openTrialScene">
+          <button class="farm-btn farm-btn--green" type="button" title="进试验田近景：把品系小区拖进母本 / 父本框杂交" @click="openTrialScene">
             <span>详细查看</span>
           </button>
           <button class="farm-btn" type="button" @click="openTrial">
@@ -511,10 +511,10 @@ function colorHex(landType: number): string {
           <div class="line2">
             <span>设备：配液台 / 超净台 / 培养架 / 小田地{{ labInfo.lab.level >= 2 ? ' / 加倍槽' : '' }}</span>
             <span class="dot-sep">·</span>
-            <span>成苗 {{ labInfo.plantlets }} 皿可移栽</span>
+            <span>{{ labInfo.plantlets }} 皿成苗等着移栽</span>
           </div>
           <div v-if="labInfo.upReason" class="blocked">{{ labInfo.upReason }}</div>
-          <div v-else class="line3">进入室内做组培、在小田地挑选变异单株扩繁</div>
+          <div v-else class="line3">进屋做组培、去小田地挑变异株扩繁</div>
         </div>
         <div class="btns">
           <button class="farm-btn farm-btn--green" type="button" title="进入实验室室内：配液台 / 超净台 / 培养架 / 加倍槽" @click="openLab">
@@ -573,7 +573,7 @@ function colorHex(landType: number): string {
           <span>地价系数 ×{{ ghost.landFactor.toFixed(2) }}</span>
         </div>
         <div v-if="buyBlockedReason" class="blocked">{{ buyBlockedReason }}</div>
-        <div v-else class="line3">买下后立即“啪”地浮上来，成为你的新浮岛</div>
+        <div v-else class="line3">买下它就“啪”地冒上来，归你了</div>
       </div>
       <div class="btns">
         <button class="farm-btn" type="button" :disabled="!!buyBlockedReason" @click="buy">

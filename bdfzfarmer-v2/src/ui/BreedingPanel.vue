@@ -135,8 +135,8 @@ const pollenOk = computed(() =>
 const selfBlock = computed(() => {
   const m = mother.value
   if (!m) return '找不到这株作物'
-  if (m.stage !== 'mature' || m.growth < 1) return '还没成熟，成熟后才能留种'
-  if (m.seedHarvested) return '这株已经留过种了（每株只能收一次）'
+  if (m.stage !== 'mature' || m.growth < 1) return '还没熟，熟了才能留种'
+  if (m.seedHarvested) return '这株已经留过种了（一株只收一次）'
   if (!pollenOk.value) return '这株花粉不育（CMS/ms），不能自交，只能作母本'
   if (ph.value && ph.value.fertilityProb <= 0) return '这株不育，不能留种'
   return ''
@@ -237,7 +237,7 @@ function pickFather(p: PlantState) {
               <span class="cand-go">进入</span>
             </button>
           </div>
-          <p v-else class="empty">田里还没有作物——选一块空地「种植」，成熟后可自交 / 杂交 / 回交。</p>
+          <p v-else class="empty">田里连根苗都没有。找块空地「种植」，熟了再来谈婚论嫁。</p>
         </div>
         <div class="hub-sec">
           <div class="hub-h">试验田</div>
@@ -257,10 +257,10 @@ function pickFather(p: PlantState) {
             </button>
           </div>
           <p v-else class="empty">
-            还没有试验田——选一块空地建「试验田」（¥{{ fmtAmount(TRIAL_BUILD_COST) }}），在小区里做品比与品系杂交。
+            还没建试验田——找块空地圈一个（¥{{ fmtAmount(TRIAL_BUILD_COST) }}），小区里比品系、做杂交。
           </p>
         </div>
-        <p class="hub-tip">也可以直接点地图上的成熟作物 →「育种」，或点试验田 →「试验田」。</p>
+        <p class="hub-tip">嫌这儿麻烦，就直接点地图上熟的庄稼 →「育种」，或者点试验田。</p>
       </template>
 
       <template v-else>
@@ -301,7 +301,7 @@ function pickFather(p: PlantState) {
           >
             <span class="op-main">
               <b>自交留种</b>
-              <em>{{ selfBlock || `≈ ${seedsText} 粒 · 杂合位点逐代纯合，纯度上升` }}</em>
+              <em>{{ selfBlock || `约 ${seedsText} 粒 · 杂合位点一代代纯下去，纯度往上走` }}</em>
             </span>
           </button>
           <button
@@ -313,7 +313,7 @@ function pickFather(p: PlantState) {
           >
             <span class="op-main">
               <b>杂交（选父本）</b>
-              <em>母本 #{{ mother.id }} × 父本 → F1 · 消耗 {{ CROSS_KNOWLEDGE_COST }} 知识</em>
+              <em>母本 #{{ mother.id }} × 父本 → F1 · 花 {{ CROSS_KNOWLEDGE_COST }} 知识</em>
             </span>
           </button>
           <button
@@ -325,7 +325,7 @@ function pickFather(p: PlantState) {
           >
             <span class="op-main">
               <b>回交（选轮回亲本）</b>
-              <em>后代轮回背景 50% → 75% → 87.5% … 逐代逼近 · 消耗 {{ CROSS_KNOWLEDGE_COST }} 知识</em>
+              <em>轮回背景 50% → 75% → 87.5% … 一代代往父本靠 · 花 {{ CROSS_KNOWLEDGE_COST }} 知识</em>
             </span>
           </button>
         </div>
@@ -355,7 +355,7 @@ function pickFather(p: PlantState) {
             <span class="cand-go">选它</span>
           </button>
         </div>
-        <p v-else class="empty">田里没有其它成熟植株——先种几株、等到成熟再来。</p>
+        <p v-else class="empty">田里没有别的熟株。先多种几棵，等熟了再来。</p>
       </template>
       </template>
     </section>

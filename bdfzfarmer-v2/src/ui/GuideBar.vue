@@ -15,9 +15,9 @@ const index = computed(() => game.guideIndex)
 
 function askSkip() {
   ui.ask({
-    title: '跳过引导？',
-    text: `将直接进入任务模式，并一次性补发全部引导奖励：经费 ¥${fmtAmount(GUIDE_TOTAL_REWARD.money)}、种子袋 ×${GUIDE_TOTAL_REWARD.starterSeeds}、知识 ${GUIDE_TOTAL_REWARD.knowledge}。`,
-    confirmText: '跳过并领奖',
+    title: '真不学了？',
+    text: `不听我啰嗦也行，这些一次给你：经费 ¥${fmtAmount(GUIDE_TOTAL_REWARD.money)}、种子袋 ×${GUIDE_TOTAL_REWARD.starterSeeds}、知识 ${GUIDE_TOTAL_REWARD.knowledge}。往后自己看着办。`,
+    confirmText: '拿了走人',
     onConfirm: () => game.skipGuide(),
   })
 }
@@ -28,7 +28,7 @@ function askSkip() {
     <div class="guide farm-panel">
       <div class="guide-ribbon">
         <AppIcon name="star" :size="16" />
-        <span>新手引导</span>
+        <span>博导带路</span>
         <b>{{ index + 1 }}/{{ game.guideStepCount }}</b>
       </div>
 
@@ -37,7 +37,7 @@ function askSkip() {
         <div class="guide-dots" aria-hidden="true">
           <i v-for="(s, i) in game.guideStepCount" :key="i" :class="{ on: i <= index, now: i === index }"></i>
         </div>
-        <button class="skip-btn" type="button" @click="askSkip">跳过引导</button>
+        <button class="skip-btn" type="button" @click="askSkip">不听了</button>
       </div>
 
       <div class="guide-rewards">

@@ -121,7 +121,7 @@ const transferIsTrial = computed(() => !!transferPlant.value?.inTrial)
       <section class="room" aria-label="实验设备">
         <div class="room-head">
           <b>组培间</b>
-          <span>点设备打开面板 · 当前配方 {{ RECIPES[lab.recipe].short }}型</span>
+          <span>点哪台开哪台 · 眼下配方 {{ RECIPES[lab.recipe].short }}型</span>
         </div>
 
         <div class="devices">
@@ -129,7 +129,7 @@ const transferIsTrial = computed(() => !!transferPlant.value?.inTrial)
             <span class="dev-ico"><AppIcon name="flask" :size="26" /></span>
             <span class="dev-main">
               <b>配液台</b>
-              <small>培养基配方 · 当前 {{ RECIPES[lab.recipe].name }}（¥{{ RECIPES[lab.recipe].cost }}/皿）</small>
+              <small>培养基 · 眼下 {{ RECIPES[lab.recipe].name }}（¥{{ RECIPES[lab.recipe].cost }}/皿）</small>
             </span>
             <span class="dev-go">›</span>
           </button>
@@ -138,7 +138,7 @@ const transferIsTrial = computed(() => !!transferPlant.value?.inTrial)
             <span class="dev-ico"><AppIcon name="sprout" :size="26" /></span>
             <span class="dev-main">
               <b>超净工作台</b>
-              <small>取材（花药 / 茎尖）→ 消毒滑条 → 接种占皿位</small>
+              <small>掐花药 / 茎尖 → 消毒 → 接种占位</small>
             </span>
             <span class="dev-go">›</span>
           </button>
@@ -147,7 +147,7 @@ const transferIsTrial = computed(() => !!transferPlant.value?.inTrial)
             <span class="dev-ico"><AppIcon name="seed" :size="26" /></span>
             <span class="dev-main">
               <b>培养架（{{ lab.shelves.length }}/{{ capacity }} 皿位）</b>
-              <small>温光控制 · 培养推进 接种→愈伤→芽→根→成苗 · 按日污染 · 可快进 / 转接 / 移栽</small>
+              <small>调温光 · 接种→愈伤→芽→根→成苗 · 按天会污染 · 快进 / 转接 / 移栽都行</small>
               <span class="mini-shelf" aria-hidden="true">
                 <template v-for="i in capacity" :key="`dot-${i}`">
                   <i
@@ -167,7 +167,7 @@ const transferIsTrial = computed(() => !!transferPlant.value?.inTrial)
             <span class="dev-ico"><AppIcon name="sprout" :size="26" /></span>
             <span class="dev-main">
               <b>小田地（{{ smallBedUsed }}/{{ smallBedCap }} 床）</b>
-              <small>单株播种 / 组培苗炼苗 · 挑选变异单株、自交或杂交扩繁</small>
+              <small>一粒一床 / 组培苗炼苗 · 挑变异株、自交或杂交扩繁</small>
               <span class="field-beds" aria-hidden="true">
                 <template v-for="i in smallBedCap" :key="`bed-${i}`">
                   <i class="bed-dot" :class="{ on: !!bedPlantId(i), variant: bedIsVariant(i) }"></i>
@@ -187,8 +187,8 @@ const transferIsTrial = computed(() => !!transferPlant.value?.inTrial)
             <span class="dev-ico"><AppIcon :name="lab.level >= 2 ? 'flask' : 'lock'" :size="24" /></span>
             <span class="dev-main">
               <b>秋水仙素加倍槽</b>
-              <small v-if="lab.level >= 2">浓度×时长 → DH（100% 纯合）/ 异源多倍体</small>
-              <small v-else>需实验室 Lv2（¥{{ fmtAmount(labUpgradeCost(lab.level)) }} 升级解锁）</small>
+              <small v-if="lab.level >= 2">浓度和时长 → DH（纯合）/ 异源多倍体</small>
+              <small v-else>升到 Lv2（¥{{ fmtAmount(labUpgradeCost(lab.level)) }}）才开</small>
             </span>
             <span class="dev-go">{{ lab.level >= 2 ? '›' : '🔒' }}</span>
           </button>
@@ -197,20 +197,20 @@ const transferIsTrial = computed(() => !!transferPlant.value?.inTrial)
             <span class="dev-ico"><AppIcon name="lock" :size="22" /></span>
             <span class="dev-main">
               <b>诱变台 · 通风柜</b>
-              <small>尚未开放</small>
+              <small>还没装好</small>
             </span>
           </div>
           <div class="device soon" aria-disabled="true">
             <span class="dev-ico"><AppIcon name="lock" :size="22" /></span>
             <span class="dev-main">
               <b>电泳检测 / 转化间 / 融合槽</b>
-              <small>尚未开放</small>
+              <small>还没装好</small>
             </span>
           </div>
         </div>
 
         <p class="room-note">
-          小提示：培养物按游戏时间推进；小田地可把组培苗或种子按单株种下，挑出变异株再留种扩繁。
+          记着：架上的东西按天自己长；小田地能一粒一床种单株，挑出变异株再留种扩繁。
         </p>
       </section>
 
@@ -228,21 +228,21 @@ const transferIsTrial = computed(() => !!transferPlant.value?.inTrial)
         </div>
 
         <div class="side-card">
-          <h4>最近动态</h4>
+          <h4>最近动静</h4>
           <ul v-if="logs.length" class="log-list">
             <li v-for="(l, i) in logs" :key="i" :class="l.tone ?? 'info'">
               <span class="log-day">第{{ l.day }}日</span>
               <span class="log-text">{{ l.text }}</span>
             </li>
           </ul>
-          <p v-else class="log-empty">还没有记录——先去配液台选配方，再到超净台取材接种。</p>
+          <p v-else class="log-empty">还啥也没干。先去配液台挑配方，再去超净台取材。</p>
         </div>
 
         <div class="side-card tip-card">
           <h4>组培小贴士</h4>
-          <p>① 花药培养 → 单倍体苗 n（不育）；加倍槽加倍后 → <b>DH 纯系（100% 纯合）</b>。</p>
-          <p>② 野生一粒小麦 × 山羊草（远缘杂交）→ 幼胚拯救 → 加倍 → <b>AABB 野生二粒</b>（部分不育，自交逐代稳定）。</p>
-          <p>③ 消毒太短易污染、太长外植体死；同阶段用对型配方成功率更高。</p>
+          <p>① 花药培养出的是单倍体苗（不育）；送加倍槽翻个倍 → <b>DH 纯系</b>。</p>
+          <p>② 野生一粒小麦 × 山羊草 → 幼胚拯救 → 加倍 → <b>AABB 野生二粒</b>（开头半不育，自交几代才稳）。</p>
+          <p>③ 消毒短了污染，长了外植体没命；什么阶段用对口配方，成功率才高。</p>
         </div>
       </aside>
     </div>
@@ -254,13 +254,13 @@ const transferIsTrial = computed(() => !!transferPlant.value?.inTrial)
   <div v-if="ui.labTransfer" class="transfer-mask" @click.self="ui.cancelLabTransfer()">
     <section class="transfer-panel farm-panel" role="dialog" aria-label="选择接收实验室">
       <div class="tr-head">
-        <b>把材料送到哪座实验室？</b>
+        <b>送哪座实验室？</b>
         <button class="farm-close" type="button" aria-label="取消" @click="ui.cancelLabTransfer()">
           <AppIcon name="close" :size="15" />
         </button>
       </div>
       <p class="tr-desc">
-        {{ transferPlantName }} 将取材送往所选实验室的超净工作台{{ transferIsTrial ? '（试验田植株：只能送往相邻实验室）' : '' }}。
+        {{ transferPlantName }} 的取材送进所选实验室的超净台{{ transferIsTrial ? '（试验田的苗，只能送隔壁）' : '' }}。
       </p>
       <div class="tr-list">
         <button

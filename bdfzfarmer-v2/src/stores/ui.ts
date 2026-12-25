@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { getMentorLine, MENTOR_TIP_IDS, type MentorChoice, type MentorLine } from '@/game/config/mentor'
+import { fillMentorLine, getMentorLine, MENTOR_TIP_IDS, type MentorChoice, type MentorLine } from '@/game/config/mentor'
 import { cellKey, neighbors4, type CellPos } from '@/game/core/state'
 import type { GameState } from '@/game/core/state'
 import { findSamplingLabs, LAB_BUILD_COST, type SamplingLabChoice } from '@/game/core/lab'
@@ -28,6 +28,7 @@ export interface ConfirmState {
   confirmText: string
   danger?: boolean
   onConfirm: () => void
+  onCancel?: () => void
 }
 
 let toastSeq = 0
@@ -161,7 +162,11 @@ export const useUiStore = defineStore('ui', {
     ) {
       const game = useGameStore()
       const freq = game.settings.dialogueFrequency
-      const lines = ids.map(getMentorLine).filter((l): l is MentorLine => !!l)
+      const nickname = game.dialogue.nickname || '研究员'
+      const lines = ids
+        .map(getMentorLine)
+        .filter((l): l is MentorLine => !!l)
+        .map((l) => fillMentorLine(l, nickname))
       if (lines.length === 0) return
       if (!opts.force) {
         if (freq === 'off') {
@@ -222,17 +227,45 @@ export const useUiStore = defineStore('ui', {
     chooseDialogueOption(label: string) {
       const cur = this.current
       if (!cur?.choice) return
-      const opt = cur.choice.options.find((o) => o.label === label)
+      const choice = cur.choice
+      const opt = choice.options.find((o) => o.label === label)
       if (!opt) return
       const game = useGameStore()
-      game.recordChoice(cur.choice.id, label)
-      // 把回应插到队首，紧接着显示
-      this.queue.unshift({
-        id: `${cur.choice.id}:reply:${label}`,
-        text: opt.reply,
+      const replyId = `${choice.id}:reply:${label}`
+      const continueGuide = () => {
+        game.recordChoice(choice.id, label)
+        // 把回应插到队首，紧接着显示
+        this.queue.unshift({
+          id: replyId,
+          text: opt.reply,
+        })
+        this.current = null
+        this.nextDialogue()
+      }
+      if (!opt.skipGuide) {
+        continueGuide()
+        return
+      }
+      this.ask({
+        title: '真不用我教了？',
+        text: '跳过新手教程，剩下的奖励一次给你，往后的路自己摸。',
+        confirmText: '跳了',
+        onConfirm: () => {
+          game.recordChoice(choice.id, label)
+          game.skipGuide({ silent: true })
+          // 先接住选择对应的回复，再补一句跳过后的去处
+          this.current = null
+          this.queue = [
+            { id: replyId, text: opt.reply },
+            {
+              id: 'guide-skip-follow',
+              text: fillMentorLine(getMentorLine('guide-skip-follow')!, game.dialogue.nickname || '研究员').text ?? '',
+            },
+          ]
+          this.nextDialogue()
+        },
+        onCancel: continueGuide,
       })
-      this.current = null
-      this.nextDialogue()
     },
 
     closeDialogue() {
@@ -480,7 +513,9 @@ export const useUiStore = defineStore('ui', {
       this.confirm = confirm
     },
     closeConfirm() {
+      const c = this.confirm
       this.confirm = null
+      c?.onCancel?.()
     },
     confirmOk() {
       const c = this.confirm

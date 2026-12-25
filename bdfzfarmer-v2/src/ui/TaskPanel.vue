@@ -10,13 +10,13 @@ const game = useGameStore()
 const ui = useUiStore()
 
 const tasks: { id: TaskId; name: string; desc: string; reward: string }[] = [
-  { id: 'T1', name: '实验室与第一株成熟', desc: '建 1 座实验室，并让 1 株作物长到成熟', reward: '知识 2.2万' },
-  { id: 'T2', name: '试验田与留种', desc: '建试验田 → 小区播种 → 留种', reward: '经费 5.6万' },
-  { id: 'T3', name: '育种台与回交', desc: '自交 / 杂交 / 回交多代选育（待解锁）', reward: '知识 5.6万' },
-  { id: 'T4', name: '组培与 DH', desc: '实验室配培养基 → 花药培养 → 加倍槽得纯系', reward: '知识 8.9万' },
-  { id: 'T5', name: '远缘杂交与多倍体', desc: '山羊草 × 野生一粒 → 加倍 → 野生二粒 → 小麦', reward: '经费 22.2万' },
-  { id: 'T6', name: '诱变与检测', desc: '诱变台 → 电泳检测 → 转化间 / 气候室', reward: '经费 33.3万' },
-  { id: 'T7', name: '转基因与回交转育 / 三系制种', desc: 'Bt 转化 → 回交转育；不育系 / 保持系 / 恢复系 → 制种小区', reward: '成就 + 全图鉴' },
+  { id: 'T1', name: '先盖房，再种活一棵', desc: '盖 1 座实验室，再让 1 株作物长到成熟', reward: '知识 2.2万' },
+  { id: 'T2', name: '圈块试验田，收把种', desc: '建 1 块试验田 → 播 1 个小区 → 留 1 次种', reward: '经费 5.6万' },
+  { id: 'T3', name: '来回倒腾血缘', desc: '自交 / 杂交 / 回交，多代挑后代', reward: '知识 5.6万' },
+  { id: 'T4', name: '组培与 DH', desc: '配培养基 → 花药培养 → 加倍槽得纯系', reward: '知识 8.9万' },
+  { id: 'T5', name: '拿野草凑出小麦', desc: '山羊草 × 野生一粒 → 加倍 → 野生二粒 → 小麦', reward: '经费 22.2万' },
+  { id: 'T6', name: '下狠手，再验货', desc: '诱变台 → 电泳检测 → 转化间 / 气候室', reward: '经费 33.3万' },
+  { id: 'T7', name: '改基因，搞制种', desc: 'Bt 转化 → 回交转育；不育系 / 保持系 / 恢复系 → 制种小区', reward: '成就 + 全图鉴' },
 ]
 
 const progressMap = computed(() => {
@@ -30,12 +30,12 @@ function progressOf(id: TaskId) {
 }
 
 function stateText(s: 'locked' | 'active' | 'done'): string {
-  return s === 'active' ? '进行中' : s === 'done' ? '已完成' : '未解锁'
+  return s === 'active' ? '手头这件' : s === 'done' ? '搞定了' : '还没轮到'
 }
 
 function claim(id: TaskId) {
   const res = game.claimTask(id)
-  if (!res.ok) ui.toast(res.reason ?? '还不能结算', 'warn')
+  if (!res.ok) ui.toast(res.reason ?? '活儿没干完，别伸手', 'warn')
 }
 </script>
 
@@ -46,7 +46,7 @@ function claim(id: TaskId) {
       <div class="head-badge"><AppIcon name="task" :size="26" /></div>
       <div class="head-text">
         <b>任务板</b>
-        <span>主线 T1~T7 · 逐步解锁新功能</span>
+        <span>一件件来，干完一桩才开下一桩</span>
       </div>
       <button class="farm-close head-close" type="button" aria-label="关闭任务板" @click="ui.taskOpen = false">
         <AppIcon name="close" :size="15" />
@@ -77,26 +77,26 @@ function claim(id: TaskId) {
           </div>
         </div>
         <div class="task-foot-row">
-          <div class="reward"><span>奖励</span>{{ t.reward }}</div>
+          <div class="reward"><span>辛苦费</span>{{ t.reward }}</div>
           <button
             v-if="game.tutorial.tasks[t.id] === 'active' && progressOf(t.id)?.ready"
             class="farm-btn farm-btn--green claim-btn"
             type="button"
             @click="claim(t.id)"
           >
-            领取奖励
+            拿去
           </button>
           <span
             v-else-if="game.tutorial.tasks[t.id] === 'active' && progressOf(t.id)"
             class="claim-hint"
           >
-            完成目标后可结算
+            干完了再来领
           </span>
         </div>
       </div>
     </div>
 
-    <div class="task-foot">T1、T2 现已可完成并结算；T3~T7 尚未开放。</div>
+    <div class="task-foot">眼下只有 T1、T2 有活儿；后面的还在路上，别催。</div>
   </aside>
 </template>
 

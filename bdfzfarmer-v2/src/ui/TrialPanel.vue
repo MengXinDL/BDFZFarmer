@@ -158,8 +158,8 @@ function sow(plotIndex: number) {
         </div>
       </div>
       <p class="sub">
-        小区 {{ plantedCount }}/{{ trial.plots.length }} 已播 · 每小区 1 个品系（约 1 万株群体）·
-        试验田不产经费，只出数据与留种材料
+        小区 {{ plantedCount }}/{{ trial.plots.length }} 已播 · 每区 1 个品系（约 1 万株）·
+        不挣钱，只出数据和留种材料
       </p>
 
       <div class="plot-grid">
@@ -204,7 +204,7 @@ function sow(plotIndex: number) {
       <div v-if="allPlants.length" class="chart-wrap">
         <div class="chart-head">
           <b>品系散点</b>
-          <span>横轴 株高 · 纵轴 测产 ¥/秒 · 点一下选小区</span>
+          <span>横轴株高 · 纵轴测产 ¥/秒 · 点一下选中小区</span>
         </div>
         <svg class="scatter" viewBox="0 0 320 150" role="img" aria-label="试验田品系散点图">
           <rect x="30" y="10" width="280" height="118" rx="8" fill="#fffaf0" stroke="#e7b981" stroke-width="1.5" />
@@ -244,14 +244,14 @@ function sow(plotIndex: number) {
             class="farm-btn farm-btn--green farm-btn--sm"
             type="button"
             :disabled="picked.stage !== 'mature' || !!picked.seedHarvested"
-            :title="picked.stage !== 'mature' ? '成熟后才能留种' : picked.seedHarvested ? '这株已留过种' : '自交留种，新批次入试验田种子池'"
+            :title="picked.stage !== 'mature' ? '熟了才能留种' : picked.seedHarvested ? '这株已留过种' : '自交留种，新批次进试验田种子池'"
             @click="harvest(picked)"
           >
             留种
           </button>
         </div>
       </div>
-      <p v-else-if="allPlants.length" class="tip">点散点或小区，查看该品系的数值并留种。</p>
+      <p v-else-if="allPlants.length" class="tip">点散点或小区，看这个品系的底细，顺手留个种。</p>
     </section>
   </div>
 </template>

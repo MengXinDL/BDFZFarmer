@@ -341,7 +341,7 @@ function askDiscard() {
   const y = cell.value.y
   ui.ask({
     title: `清理培养皿 #${c.id}？`,
-    text: `当前阶段「${STAGE_LABEL[c.stage]}」。清理后培养物直接丢弃、不返还耗材；成苗请先移栽。`,
+    text: `现在长到「${STAGE_LABEL[c.stage]}」。清掉就没了，耗材不退；成苗的先移栽。`,
     confirmText: '清理',
     danger: true,
     onConfirm: () => {
@@ -435,7 +435,7 @@ const pct = (v: number) => `${Math.round(v * 100)}%`
         <!-- ============ 配液台 ============ -->
         <template v-if="station === 'media' && !culture">
           <p class="sp-note">
-            接种时按当前配方扣耗材；不同阶段用对型配方成功率更高，可在培养物详情里「转接培养基」（¥{{ RECIPE_SWITCH_COST }}/次）。
+            接种按眼下配方扣料；什么阶段用对口配方，成功率才高；培养物详情里能「转接培养基」（¥{{ RECIPE_SWITCH_COST }}/次）。
           </p>
           <div v-for="rid in RECIPE_IDS" :key="rid" class="recipe-card" :class="{ active: lab.recipe === rid }">
             <div class="rc-top">
@@ -477,7 +477,7 @@ const pct = (v: number) => `${Math.round(v * 100)}%`
               @click="sampleKind = 'anther'"
             >
               花药培养
-              <small>单倍体苗 n → 加倍成 DH</small>
+              <small>单倍体苗 → 加倍变 DH</small>
             </button>
             <button
               class="kind-tab"
@@ -487,15 +487,15 @@ const pct = (v: number) => `${Math.round(v * 100)}%`
               @click="sampleKind = 'shootTip'"
             >
               茎尖快繁
-              <small>无性系苗 · 保留原株核基因型</small>
+              <small>无性系苗 · 跟原株一个样</small>
             </button>
           </div>
           <p class="sp-note">
             <template v-if="sampleKind === 'anther'">
-              取生长期的花药（已成熟会错过）：培养成单倍体苗，不育；在 Lv2 加倍槽加倍后成为纯合 DH 纯系。
+              取生长期的花药，熟过头就错过了。养出来的是单倍体苗，不育；送 Lv2 加倍槽翻个倍，才成纯合 DH。
             </template>
             <template v-else>
-              取茎尖/侧芽：苗期、生长期或成熟株均可；成苗后是与来源株一致的无性系苗。
+              取茎尖或侧芽，苗期、生长期、成熟株都行。养出来的是无性系苗，跟原株一个模子。
             </template>
           </p>
 
@@ -517,7 +517,7 @@ const pct = (v: number) => `${Math.round(v * 100)}%`
               </span>
               <span class="src-tag" :class="r.block ? 'bad' : 'ok'">{{ r.block ? r.block : '适采' }}</span>
             </button>
-            <p v-if="!sourceRows.length" class="empty-line">田里还没有植株——先去浮岛种上作物。</p>
+            <p v-if="!sourceRows.length" class="empty-line">田里空的——先去浮岛种点东西。</p>
           </div>
 
           <h5 class="sp-h">② 消毒（75% 酒精 → 2% 次氯酸钠 → 无菌水洗）</h5>
@@ -540,7 +540,7 @@ const pct = (v: number) => `${Math.round(v * 100)}%`
             <b :class="{ warn: sanitize.contamination > 0.15 }">污染风险 {{ pct(sanitize.contamination) }}</b>
             ·
             <b :class="{ warn: sanitize.death > 0.15 }">外植体死亡 {{ pct(sanitize.death) }}</b>
-            <small>（时间太短易污染，太长伤外植体）</small>
+            <small>（泡短了污染，泡久了要命）</small>
           </p>
 
           <h5 class="sp-h">③ 培养基与接种</h5>
@@ -554,7 +554,7 @@ const pct = (v: number) => `${Math.round(v * 100)}%`
           <div v-if="busy" class="sp-progress" aria-label="消毒接种中"><i></i></div>
           <button class="farm-btn farm-btn--green sp-main-btn" type="button" :disabled="!!benchReason" @click="doInoculate">
             <AppIcon name="flask" :size="18" />
-            <span>{{ busy ? '消毒接种中…' : '消毒并接种' }}</span>
+            <span>{{ busy ? '正消毒下种…' : '消毒，种下去' }}</span>
             <span v-if="!busy" class="price">-{{ INOCULATE_KNOWLEDGE_COST }} 知识 · -¥{{ benchRecipe.cost }}</span>
           </button>
         </template>
@@ -592,7 +592,7 @@ const pct = (v: number) => `${Math.round(v * 100)}%`
             </div>
           </div>
           <p class="sp-note">
-            拖动滑条随时调温光；点皿位查看培养物，可快进、转接或移栽。皿位 {{ lab.shelves.length }}/{{ capacity }}。
+            滑条随便拉，温光随时调；点开皿子看苗，快进、转接、移栽都在里头。皿位 {{ lab.shelves.length }}/{{ capacity }}。
           </p>
 
           <div class="shelf-grid" :style="{ gridTemplateColumns: capacity > 8 ? 'repeat(3, minmax(0, 1fr))' : 'repeat(2, minmax(0, 1fr))' }">
@@ -622,7 +622,7 @@ const pct = (v: number) => `${Math.round(v * 100)}%`
             </button>
           </div>
           <p v-if="lab.shelves.some((c) => c.stage === 'plantlet')" class="sp-note ok-note">
-            有 {{ lab.shelves.filter((c) => c.stage === 'plantlet').length }} 皿已成苗：点开可移栽到普通农田 / 试验田小区。
+            有 {{ lab.shelves.filter((c) => c.stage === 'plantlet').length }} 皿长成苗了，点开就能移到普通农田或试验田小区。
           </p>
         </template>
 
@@ -687,13 +687,13 @@ const pct = (v: number) => `${Math.round(v * 100)}%`
           </div>
 
           <p v-if="culture.stage === 'plantlet' && culture.ploidy === 'n'" class="sp-note warn-note">
-            这是单倍体苗（不育）：送 Lv2 加倍槽加倍成 DH（100% 纯合）才可正常自交留种；直接移栽也能活，但只能当材料。
+            这是单倍体苗，不育。送 Lv2 加倍槽翻成 DH 才能自交留种；硬要移栽也活得，当个材料罢了。
           </p>
           <p v-if="culture.stage === 'contaminated'" class="sp-note warn-note">
-            整皿被污染，不能继续培养——请清理丢弃（不占皿位）。
+            整皿污染，废了——清掉吧，不占地方。
           </p>
           <p v-if="culture.stage === 'dead'" class="sp-note warn-note">
-            外植体褐化死亡（消毒过度、配方不适或环境不利）——请清理丢弃。
+            褐化死了（消毒过头、配方不对或者环境太差）——清掉吧。
           </p>
 
           <div class="cd-btns">
@@ -737,14 +737,14 @@ const pct = (v: number) => `${Math.round(v * 100)}%`
             >
               {{ t.label }}
             </button>
-            <p v-if="!targets.length" class="empty-line">没有可用目标：先解锁空地、清出普通农田空单元，或给试验田留空小区。</p>
+            <p v-if="!targets.length" class="empty-line">没地方种：先解锁空地、给普通农田腾个空单元，或者给试验田留个空小区。</p>
           </div>
         </template>
 
         <!-- ============ 小田地 ============ -->
         <template v-else-if="station === 'field' && !culture">
           <p class="sp-note">
-            小田地 {{ smallCap }} 床 · 已种 {{ smallUsed }} 床（变异株 {{ smallVariants }}）。每床 1 粒 → 1 株单株，成熟后可「自交留种」扩繁（种子直接进主库）；点植株卡可看性状并去育种台杂交。
+            小田地 {{ smallCap }} 床，种了 {{ smallUsed }} 床（变异株 {{ smallVariants }}）。一粒一床、一床一株；熟了能「自交留种」扩繁，种子直接进主库。点植株看性状，想杂交去育种台。
           </p>
           <div class="bed-grid">
             <div
@@ -782,7 +782,7 @@ const pct = (v: number) => `${Math.round(v * 100)}%`
             </div>
           </div>
           <p class="sp-note ok-note" v-if="smallVariants > 0">
-            变异株 {{ smallVariants }} 株：点开植株卡查看性状，成熟留种即可把变异扩繁成新品系。
+            冒出 {{ smallVariants }} 株变异株：点开看性状，熟了留种就能把它扩成新品系。
           </p>
         </template>
 
@@ -791,13 +791,13 @@ const pct = (v: number) => `${Math.round(v * 100)}%`
           <div v-if="lab.level < 2" class="lock-box">
             <AppIcon name="lock" :size="20" />
             <div>
-              <b>秋水仙素加倍槽需要实验室 Lv2</b>
-              <p>回到浮岛选中实验室，点「升级」（¥{{ fmtAmount(labUpgradeCost(lab.level)) }}）：解锁加倍槽，培养架扩到 12 皿位。</p>
+              <b>秋水仙素加倍槽要实验室 Lv2</b>
+              <p>回浮岛选中实验室点「升级」（¥{{ fmtAmount(labUpgradeCost(lab.level)) }}）：解锁加倍槽，架子扩到 12 皿位。</p>
             </div>
           </div>
           <template v-else>
             <p class="sp-note">
-              对象为不育的单倍体苗或远缘杂种苗。浓度越高、时间越长，成功与死亡风险都越高；成功可得到纯合 DH 或可育的异源多倍体。
+              拿不育的单倍体苗或远缘杂种苗往里放。浓度越高、泡得越久，成与死都更悬；成了就是纯合 DH 或可育的异源多倍体。
             </p>
             <h5 class="sp-h">① 选材料（可加倍 {{ doubleables.length }} 皿）</h5>
             <div class="colch-list">
@@ -816,7 +816,7 @@ const pct = (v: number) => `${Math.round(v * 100)}%`
                 <span class="src-tag ok">{{ c.doubled ? '已加倍' : '可加倍' }}</span>
               </button>
               <p v-if="!doubleables.length" class="empty-line">
-                还没有可加倍的材料：先在超净台做「花药培养」并养到成苗，或做跨物种杂交拿幼胚。
+                没有能加倍的东西。先去超净台做「花药培养」养到成苗，或者跨物种杂交弄点幼胚来。
               </p>
             </div>
 

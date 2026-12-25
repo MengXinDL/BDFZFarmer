@@ -33,11 +33,11 @@ function potencyOf(lot: SeedLot) {
 }
 function sellAll(lotId: string) {
   const res = game.sellSeeds(lotId)
-  if (!res.ok) ui.toast(res.reason ?? '卖不出去', 'warn')
+  if (!res.ok) ui.toast(res.reason ?? '这点东西没人收', 'warn')
 }
 function sellSome(lotId: string, n: number) {
   const res = game.sellSeeds(lotId, n)
-  if (!res.ok) ui.toast(res.reason ?? '卖不出去', 'warn')
+  if (!res.ok) ui.toast(res.reason ?? '这点东西没人收', 'warn')
 }
 function owned(speciesId: string): boolean {
   return isIntroduced(game, speciesId)
@@ -47,7 +47,7 @@ function canAfford(entry: GermplasmEntry): boolean {
 }
 function introduce(entry: GermplasmEntry) {
   const res = game.introduceSpecies(entry.speciesId)
-  if (!res.ok) ui.toast(res.reason ?? '暂时引进不了', 'warn')
+  if (!res.ok) ui.toast(res.reason ?? '家底不够，领不出来', 'warn')
 }
 </script>
 
@@ -84,9 +84,9 @@ function introduce(entry: GermplasmEntry) {
     </div>
 
     <template v-if="tab === 'seeds'">
-      <p class="lib-note">种子按产能潜力定价：优良等位与杂种优势越强越值钱，纯度只作小幅整齐度加成。可卖 10 粒或整批全卖。</p>
+      <p class="lib-note">别光盯着纯度。产能潜力硬、杂种优势足的种子才卖得上价，纯度只添个整齐钱。一次卖 10 粒，或者整车包圆。</p>
       <div class="lib-list">
-        <div v-if="!lots.length" class="lib-empty">仓库里没有可卖的种子</div>
+        <div v-if="!lots.length" class="lib-empty">一粒能卖的都没有。先去种点东西出来。</div>
         <div v-for="lot in lots" :key="lot.id" class="lib-row">
           <div class="lib-info">
             <b>{{ lot.name || getSpecies(lot.speciesId).name }}</b>
@@ -110,8 +110,8 @@ function introduce(entry: GermplasmEntry) {
 
     <template v-else>
       <p class="lib-note">
-        地表生态毁灭时，站里只抢出这几份野生种质。花知识和经费把它们从冷藏柜请出来——小麦、水稻的驯化链都从这儿起步。
-        引进的 3 粒种子会进主种子库，记得播到试验田小区或实验室小田地，普通农田成熟就直接收割了。
+        逃上来时只抢出这么几份野种，全塞在冷藏柜里。拿知识和经费把它们的领出来——小麦、水稻的祖宗全在这儿。
+        领到的 3 粒直接进种子库；想留种就去试验田小区或实验室小田地，普通农田熟了连粮带种一起收，轮不到你挑。
       </p>
       <div class="lib-list">
         <div
