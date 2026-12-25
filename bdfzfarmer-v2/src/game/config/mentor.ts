@@ -66,6 +66,10 @@ export const MENTOR_LINES: Record<string, MentorLine> = {
     id: 'guide-view-card',
     text: '选中岛上的作物，打开「详情」看看长势和性状。',
   },
+  'guide-harvest-crop': {
+    id: 'guide-harvest-crop',
+    text: '熟了别光杵着看。选中田，按「收割」把钱收进来。嫌一茬一茬点着烦，就去右上角「设置」打开「成熟自动收割」，开了以后熟一株收一株——不过这一茬，你自己动手。',
+  },
   'guide-buy-neighbor': {
     id: 'guide-buy-neighbor',
     text: '我没精力造更多的岛了，你要想要，自己去买一个。',

@@ -10,6 +10,7 @@ import {
   advanceGame,
   computePlantPhenotype,
   fastForwardPlant,
+  harvestField,
   fieldDensityFactor,
   fieldDiversityFactor,
   fieldLodgingRisk,
@@ -45,8 +46,9 @@ import { fastForwardCost } from '@/game/core/time'
 
 function fresh(seeds = 3) {
   const s = createInitialState()
-  // 正常游玩态（引导结束后）：普通农田成熟会自动收割
+  // 正常游玩态（引导结束后），并打开「自动收割」以验证原有的成熟自动结算路径
   s.tutorial.mode = 'task'
+  s.settings.autoHarvest = true
   s.starterSeeds = seeds
   s.lots['lot-0']!.count = seeds
   return s
@@ -167,12 +169,77 @@ describe('M2 种子批次与种植', () => {
     expect(fieldPlantIds(s.fields['0,0']!)).toEqual([res.plantId])
     expect(s.money).toBe(0)
 
-    // 引导结束进入正常游玩：下一次推进即自动收割卖粮
+    // 引导结束进入正常游玩，默认自动收割仍是关 → 熟株仍留在田里
     s.tutorial.mode = 'task'
+    expect(advanceGame(s, 1).harvested).toBe(0)
+    expect(s.plants[res.plantId!]).toBeDefined()
+    expect(s.money).toBe(0)
+
+    // 打开自动收割后，下一次推进即自动收割卖粮
+    s.settings.autoHarvest = true
     const t2 = advanceGame(s, 1)
     expect(t2.harvested).toBe(1)
     expect(s.plants[res.plantId!]).toBeUndefined()
     expect(s.money).toBeGreaterThan(0)
+  })
+
+  it('自动收割默认关：成熟后留在田里不自动收，手动 harvestField 一次收掉卖粮（未熟/非农田不可收）', () => {
+    const s = createInitialState()
+    s.tutorial.mode = 'task'
+    expect(s.settings.autoHarvest).toBe(false)
+    s.starterSeeds = 1
+    s.lots['lot-0']!.count = 1
+    const res = plantFromLot(s, 0, 0, 'lot-0')
+    const plant = s.plants[res.plantId!]!
+
+    // 未熟不可收
+    const early = harvestField(s, 0, 0)
+    expect(early.ok).toBe(false)
+    expect(early.harvested).toBe(0)
+
+    // 推进到成熟：不自动收，熟株与田都在
+    advanceGame(s, (remainingGrowthDays(plant) + 1) * s.gameDaySeconds)
+    expect(plant.stage).toBe('mature')
+    expect(s.plants[plant.id]).toBeDefined()
+    expect(s.money).toBe(0)
+    expect(s.harvestCount ?? 0).toBe(0)
+
+    // 手动收割：卖粮入账、熟株移除、累计收割次数 +1
+    const expectSale = harvestGrainValue(plant, s.gameDaySeconds)
+    const got = harvestField(s, 0, 0)
+    expect(got.ok).toBe(true)
+    expect(got.harvested).toBe(1)
+    expect(got.soldMoney).toBeCloseTo(expectSale, 6)
+    expect(got.seedsRetained).toBe(0)
+    expect(s.money).toBeCloseTo(expectSale, 6)
+    expect(s.harvestCount).toBe(1)
+    expect(s.plants[plant.id]).toBeUndefined()
+    expect(s.fields['0,0']!.use).toBe('empty')
+
+    // 再收空的：失败
+    expect(harvestField(s, 0, 0).ok).toBe(false)
+    // 非农田/不存在格子：失败
+    expect(harvestField(s, 9, 9).ok).toBe(false)
+  })
+
+  it('自动收割关时快进只催熟不自动卖粮，熟株留田等「收割」', () => {
+    const s = createInitialState()
+    s.tutorial.mode = 'task'
+    s.money = 100_000
+    s.settings.autoHarvest = false
+    const res = plantFromLot(s, 0, 0, 'lot-0')
+    const plant = s.plants[res.plantId!]!
+    const ff = fastForwardPlant(s, plant.id)
+    expect(ff.ok).toBe(true)
+    expect(ff.gain).toBe(0)
+    expect(plant.stage).toBe('mature')
+    expect(s.plants[plant.id]).toBeDefined()
+    expect(s.fields['0,0']!.use).toBe('crop')
+
+    const got = harvestField(s, 0, 0)
+    expect(got.ok).toBe(true)
+    expect(got.harvested).toBe(1)
+    expect(got.soldMoney).toBeGreaterThan(0)
   })
 
   it('普通农田留种率：成熟收割按比例卖粮/留种；默认自动播种下一季；默认 0 全卖', () => {

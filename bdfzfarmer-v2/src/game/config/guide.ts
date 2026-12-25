@@ -6,6 +6,7 @@ export type GuideStepId =
   | 'select-origin'
   | 'plant-seed'
   | 'view-card'
+  | 'harvest-crop'
   | 'buy-neighbor'
 
 export interface Reward {
@@ -46,6 +47,11 @@ export const GUIDE_STEPS: GuideStepDef[] = [
   {
     id: 'view-card',
     title: '翻翻底细',
+    reward: { money: 6000 },
+  },
+  {
+    id: 'harvest-crop',
+    title: '收第一茬',
     reward: { money: 6000 },
   },
   {

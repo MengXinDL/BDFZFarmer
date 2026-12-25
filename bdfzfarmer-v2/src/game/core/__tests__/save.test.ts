@@ -151,4 +151,40 @@ describe('旧存档迁移（v0.18 → v0.19 → v0.20）', () => {
     const keep = parseSave(JSON.stringify(s2))!
     expect(keep.tutorial.guideStep).toBe('view-card')
   })
+
+  it('v0.29 旧档在引导「买岛」步（旧版无收割步骤）→ 补记 harvest-crop 已领；卡在「收第一茬」却没熟株 → 退回重种', () => {
+    // 旧档：已走到 buy-neighbor，没有 harvest-crop 记录
+    const s = createInitialState()
+    s.economyVersion = ECONOMY_VERSION
+    s.tutorial.mode = 'guided'
+    s.tutorial.guideStep = 'buy-neighbor'
+    s.tutorial.guideRewarded = ['pan', 'zoom', 'select-origin', 'plant-seed', 'view-card']
+    const back = parseSave(JSON.stringify(s))!
+    expect(back.tutorial.guideStep).toBe('buy-neighbor')
+    expect(back.tutorial.guideRewarded).toContain('harvest-crop')
+
+    // 卡在 harvest-crop 但田里没有成熟株（作物未熟/空）→ 退回 plant-seed 并清掉该步记录
+    const s2 = createInitialState()
+    s2.economyVersion = ECONOMY_VERSION
+    s2.tutorial.mode = 'guided'
+    s2.tutorial.guideStep = 'harvest-crop'
+    s2.tutorial.guideRewarded = ['pan', 'zoom', 'select-origin', 'plant-seed', 'view-card']
+    plantFromLot(s2, 0, 0, 'lot-0')
+    const back2 = parseSave(JSON.stringify(s2))!
+    expect(back2.tutorial.guideStep).toBe('plant-seed')
+    expect(back2.tutorial.guideRewarded).not.toContain('harvest-crop')
+
+    // 田里有成熟株（正常存档）则保持 harvest-crop
+    const s3 = createInitialState()
+    s3.economyVersion = ECONOMY_VERSION
+    s3.tutorial.mode = 'guided'
+    s3.tutorial.guideStep = 'harvest-crop'
+    s3.tutorial.guideRewarded = ['pan', 'zoom', 'select-origin', 'plant-seed', 'view-card']
+    const r3 = plantFromLot(s3, 0, 0, 'lot-0')
+    const p3 = s3.plants[r3.plantId!]!
+    p3.growth = 1
+    p3.stage = 'mature'
+    const keep = parseSave(JSON.stringify(s3))!
+    expect(keep.tutorial.guideStep).toBe('harvest-crop')
+  })
 })

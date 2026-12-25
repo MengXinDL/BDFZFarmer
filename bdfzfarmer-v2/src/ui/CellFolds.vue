@@ -462,7 +462,10 @@ function fmtDays(sec: number): string {
               <em>倒伏风险</em>
               <b>{{ Math.round(ph.lodgingRisk * 100) }}%{{ ph.lodged ? ' · 已倒伏（产出/产种已折减）' : '' }}</b>
             </div>
-            <div><em>收割</em><b>熟了自动收 · {{ autoSowOn ? '留种自动回播' : '不回播' }}</b></div>
+            <div>
+              <em>收割</em>
+              <b>{{ game.settings.autoHarvest ? '熟了自动收' : '熟了点「收割」手动收' }} · {{ autoSowOn ? '留种自动回播' : '不回播' }}</b>
+            </div>
             <div><em>生产群体</em><b>算平均，不能当亲本</b></div>
             <div><em>杂种优势</em><b>+{{ (ph.heterosisPct ?? 0).toFixed(0) }}%</b></div>
             <div><em>进程</em><b>{{ remainText }}</b></div>

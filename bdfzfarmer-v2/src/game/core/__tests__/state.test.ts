@@ -66,25 +66,32 @@ describe('M1 状态与浮岛', () => {
 })
 
 describe('引导配置与奖励', () => {
-  it('M2 引导六步：平移 → 缩放 → 选中主岛 → 种下第一株 → 看单株 → 买第一块新岛', () => {
+  it('M2 引导七步：平移 → 缩放 → 选中主岛 → 种下第一株 → 看单株 → 收第一茬 → 买第一块新岛', () => {
     expect(GUIDE_STEPS.map((s) => s.id)).toEqual([
       'pan',
       'zoom',
       'select-origin',
       'plant-seed',
       'view-card',
+      'harvest-crop',
       'buy-neighbor',
     ])
     expect(guideStepDef('zoom').title).toBe('看仔细点')
+    expect(guideStepDef('harvest-crop').title).toBe('收第一茬')
     expect(nextGuideStep('pan')).toBe('zoom')
     expect(nextGuideStep('select-origin')).toBe('plant-seed')
-    expect(nextGuideStep('view-card')).toBe('buy-neighbor')
+    expect(nextGuideStep('view-card')).toBe('harvest-crop')
+    expect(nextGuideStep('harvest-crop')).toBe('buy-neighbor')
     expect(nextGuideStep('buy-neighbor')).toBeNull()
   })
 
-  it('引导总奖励 = 经费 3.6 万 + 种子袋 27 + 知识 1.1 万（v0.20 尺度）', () => {
+  it('初始设置：成熟自动收割默认关（玩家点「收割」）', () => {
+    expect(createInitialState().settings.autoHarvest).toBe(false)
+  })
+
+  it('引导总奖励 = 经费 4.2 万 + 种子袋 27 + 知识 1.1 万（v0.20 尺度）', () => {
     expect(GUIDE_TOTAL_REWARD).toEqual({
-      money: 36000,
+      money: 42000,
       knowledge: 11000,
       starterSeeds: 27,
       fastForwardTickets: 0,
@@ -95,11 +102,11 @@ describe('引导配置与奖励', () => {
     const s = createInitialState()
     s.tutorial.guideRewarded = ['pan', 'zoom']
     const rest = remainingGuideReward(s.tutorial)
-    expect(rest.money).toBe(24000)
+    expect(rest.money).toBe(30000)
     expect(rest.starterSeeds).toBe(27)
     expect(rest.knowledge).toBe(11000)
     grantReward(s, rest)
-    expect(s.money).toBe(24000)
+    expect(s.money).toBe(30000)
     expect(s.starterSeeds).toBe(43) // 初始 16 粒 + 引导奖励 27 粒
     expect(s.knowledge).toBe(11000)
     expect(s.lots['lot-0']!.count).toBe(43)

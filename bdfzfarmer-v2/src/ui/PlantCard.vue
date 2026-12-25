@@ -50,7 +50,9 @@ const remainText = computed(() => {
   if (!p) return ''
   if (p.stage === 'mature') {
     if (p.inTrial || p.inLabBed) return `种子累积 ${p.seedAccum.toFixed(2)} 粒`
-    return '熟了 · 生产群体 · 马上自动开割'
+    return game.settings.autoHarvest
+      ? '熟了 · 生产群体 · 马上自动开割'
+      : '熟了 · 生产群体 · 等你按「收割」'
   }
   const d = remainingGrowthDays(p)
   return Number.isFinite(d) ? `还要约 ${d.toFixed(1)} 天熟` : '环境不对，不长了'
@@ -110,7 +112,10 @@ const tags = computed(() => {
         <em>倒伏</em>
         <b>{{ Math.round((ph.lodgingRisk ?? 0) * 100) }}%{{ ph.lodged ? ' · 已倒伏（折减）' : '' }}</b>
       </div>
-      <div><em>收割</em><b>熟了自动收割卖钱</b></div>
+      <div>
+        <em>收割</em>
+        <b>{{ game.settings.autoHarvest ? '熟了自动收割卖钱' : '熟了手动收割（点「收割」）' }}</b>
+      </div>
       <div class="pc-wide">
         <em>群体</em>
         <b v-if="plant.inTrial">试验田小区 · 品系群体约 {{ plant.population ?? 10000 }} 株</b>

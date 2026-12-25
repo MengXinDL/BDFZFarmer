@@ -73,6 +73,8 @@ export interface DialogueState {
 
 export interface SettingsState {
   dialogueFrequency: 'full' | 'lite' | 'off'
+  /** 普通农田成熟自动收割（默认关：熟了留田里，玩家点「收割」收；设置里可打开） */
+  autoHarvest: boolean
 }
 
 export interface GameState {
@@ -173,7 +175,7 @@ export function createInitialState(worldSeed = 2026): GameState {
       readHelp: [],
     },
     dialogue: { seen: [], nickname: '研究员', choices: {} },
-    settings: { dialogueFrequency: 'full' },
+    settings: { dialogueFrequency: 'full', autoHarvest: false },
     lastTickAt: now,
     createdAt: now,
     seq: { plant: 0, lot: 0, culture: 0, field: 1 },

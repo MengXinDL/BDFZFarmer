@@ -115,6 +115,13 @@ const ghost = computed(() => {
 })
 
 const guided = computed(() => game.tutorial.mode === 'guided')
+const autoHarvest = computed(() => game.settings.autoHarvest)
+const harvestBlock = computed(() => {
+  if (guided.value && game.tutorial.guideStep !== 'harvest-crop') {
+    return `先完成当前引导步骤：${game.guideDef.title}`
+  }
+  return ''
+})
 // 桌面端右侧有地块详情悬浮面板时，操作条让出右侧 330px+间距，避免互相遮挡
 const foldsVisible = computed(() => !guided.value && (!!field.value || !!ghost.value))
 
@@ -244,6 +251,11 @@ function openPlant() {
 
 function openCard() {
   if (plant.value) ui.openPlantCard(plant.value.id)
+}
+
+function doHarvest() {
+  const s = selected.value
+  if (s) game.harvestField(s.x, s.y)
 }
 
 function openSowMore() {
@@ -427,14 +439,28 @@ function colorHex(landType: number): string {
             </template>
           </div>
           <div v-if="matureCount === fieldCount" class="line3">
-            熟了 · 每单元约 {{ fieldUnit }} 株 · 长到这一步就能收割卖钱
+            熟了 · 每单元约 {{ fieldUnit }} 株 · {{ autoHarvest ? '自动收割中' : '点「收割」换钱' }}
           </div>
           <div v-else-if="ffInfo.reason" class="blocked">{{ ffInfo.reason }}</div>
+          <div v-else-if="matureCount > 0" class="line3">
+            熟了 {{ matureCount }}/{{ fieldCount }} 个单元 · {{ autoHarvest ? '自动收割中' : '点「收割」先收熟的' }}
+          </div>
           <div v-else class="line3">
             还早，最快约 {{ fieldRemainDays.toFixed(1) }} 天熟 · 每单元约 {{ fieldUnit }} 株
           </div>
         </div>
         <div class="btns">
+          <button
+            v-if="matureCount > 0 && !autoHarvest"
+            class="farm-btn farm-btn--green"
+            type="button"
+            :disabled="!!harvestBlock"
+            :title="harvestBlock || `收割本格 ${matureCount} 个成熟单元（卖粮 + 按留种率留种）`"
+            @click="doHarvest"
+          >
+            <AppIcon name="sprout" :size="18" />
+            <span>收割</span>
+          </button>
           <button class="farm-btn farm-btn--green" type="button" @click="openCard">
             <span>详情</span>
           </button>

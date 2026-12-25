@@ -16,6 +16,10 @@ const freq = computed({
 })
 
 
+function onAutoHarvestChange(e: Event) {
+  game.setAutoHarvest((e.target as HTMLInputElement).checked)
+}
+
 function toggleTask() {
   ui.taskOpen = !ui.taskOpen
   ui.settingsOpen = false
@@ -168,6 +172,18 @@ function askReset() {
         <AppIcon name="close" :size="15" />
       </button>
     </div>
+
+    <label class="set-row">
+      <span>成熟自动收割</span>
+      <input
+        class="set-check"
+        type="checkbox"
+        :checked="game.settings.autoHarvest"
+        aria-label="成熟自动收割"
+        @change="onAutoHarvestChange"
+      />
+    </label>
+    <p class="set-hint">关着（默认）：熟了留在田里，选中田按「收割」；打开：熟一株自动收一株，卖粮留种一并结清。</p>
 
     <label class="set-row">
       <span>博导话痨程度</span>
@@ -471,6 +487,13 @@ function askReset() {
   font-size: 13px;
   font-weight: 700;
   color: var(--ink);
+}
+.set-check {
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  accent-color: #5f9b46;
+  cursor: pointer;
 }
 .set-row select {
   min-height: 38px;

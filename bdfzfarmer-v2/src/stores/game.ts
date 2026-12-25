@@ -22,6 +22,7 @@ import {
   advanceGame,
   computePlantPhenotype,
   fastForwardPlant as fastForwardPlantCore,
+  harvestField as harvestFieldCore,
   fieldPlantIds,
   knowledgePerSec as calcKnowledgePerSec,
   moneyPerSec as calcMoneyPerSec,
@@ -32,6 +33,7 @@ import {
   setFieldSeedRetention as setFieldSeedRetentionCore,
   totalSeeds,
   type FastForwardResult,
+  type HarvestFieldResult,
   type PlantResult,
 } from '@/game/core/plants'
 import { getSpecies } from '@/game/config/species'
@@ -163,6 +165,18 @@ export const useGameStore = defineStore('game', {
 
     setDialogueFrequency(freq: GameState['settings']['dialogueFrequency']) {
       this.settings.dialogueFrequency = freq
+      this.persist()
+    },
+
+    /** 设置里的「成熟自动收割」开关：关（默认）熟了留田里等玩家点「收割」；开则熟一株收一株 */
+    setAutoHarvest(on: boolean) {
+      if (this.settings.autoHarvest === on) return
+      this.settings.autoHarvest = on
+      const ui = useUiStore()
+      ui.toast(
+        on ? '自动收割已打开 · 熟了自动收' : '自动收割已关 · 熟了选中田地按「收割」',
+        'info',
+      )
       this.persist()
     },
 
@@ -343,6 +357,34 @@ export const useGameStore = defineStore('game', {
         this.persist()
       }
       return { ok, removedId, left: fieldPlantIds(this.fields[cellKey(x, y)]).length }
+    },
+
+    /** 手动收割：把本格成熟株一次收掉（卖粮 + 留种）；引导「收第一茬」步骤靠它完成 */
+    harvestField(x: number, y: number): HarvestFieldResult {
+      if (this.tutorial.mode === 'guided' && this.tutorial.guideStep !== 'harvest-crop') {
+        return {
+          ok: false,
+          reason: `先完成当前引导步骤：${this.guideDef.title}`,
+          harvested: 0,
+          soldMoney: 0,
+          seedsRetained: 0,
+          autoSown: 0,
+          plantIds: [],
+        }
+      }
+      const res = harvestFieldCore(this.$state as GameState, x, y)
+      if (res.ok) {
+        const ui = useUiStore()
+        const seedPart = res.seedsRetained > 0 ? ` · 留种 ${res.seedsRetained} 粒${res.autoSown ? '（已回播）' : ''}` : ''
+        ui.toast(`收割 ${res.harvested} 株 · 售粮 +¥${fmtAmount(res.soldMoney)}${seedPart}`, 'success')
+        if (this.tutorial.mode === 'guided' && this.tutorial.guideStep === 'harvest-crop') {
+          this.completeGuideStep('harvest-crop')
+        }
+        this.persist()
+      } else if (res.reason) {
+        useUiStore().toast(res.reason, 'warn')
+      }
+      return res
     },
 
     /** 快进本格全部未成熟植株（逐株收费/用券；环境不适的跳过） */
@@ -751,7 +793,15 @@ export const useGameStore = defineStore('game', {
         const first = this.plants[summary.matured[0]!]
         if (first) {
           const sp = getSpecies(first.speciesId)
-          ui.toast(`${sp.name}成熟了 · 选中它按「单株」查看`, 'success')
+          const ordinary = !first.inTrial && !first.inLabBed
+          ui.toast(
+            ordinary
+              ? this.settings.autoHarvest
+                ? `${sp.name}熟了 · 自动收割中`
+                : `${sp.name}熟了 · 选中田地按「收割」`
+              : `${sp.name}成熟了`,
+            'success',
+          )
         }
       }
     },

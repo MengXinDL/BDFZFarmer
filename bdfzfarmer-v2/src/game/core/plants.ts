@@ -493,6 +493,55 @@ export function harvestOrdinaryPlant(state: GameState, plantId: string): Ordinar
   }
 }
 
+export interface HarvestFieldResult {
+  ok: boolean
+  reason?: string
+  /** 本次收割的成熟株数 */
+  harvested: number
+  soldMoney: number
+  seedsRetained: number
+  autoSown: number
+  plantIds: string[]
+}
+
+/** 手动收割本格（普通农田）：把本格所有成熟株一次收掉（卖粮 + 留种） */
+export function harvestField(state: GameState, x: number, y: number): HarvestFieldResult {
+  const empty: HarvestFieldResult = {
+    ok: false,
+    harvested: 0,
+    soldMoney: 0,
+    seedsRetained: 0,
+    autoSown: 0,
+    plantIds: [],
+  }
+  const field = state.fields[cellKey(x, y)]
+  if (!field || field.use !== 'crop') return { ...empty, reason: '这格没有普通农田的作物' }
+  const ready = fieldPlantIds(field).filter((id) => {
+    const p = state.plants[id]
+    return !!p && p.stage === 'mature' && p.growth >= 1
+  })
+  if (!ready.length) {
+    const hasAny = fieldPlantIds(field).length > 0
+    return { ...empty, reason: hasAny ? '还没熟，等它长熟再收' : '这格没有普通农田的作物' }
+  }
+  let harvested = 0
+  let soldMoney = 0
+  let seedsRetained = 0
+  let autoSown = 0
+  const done: string[] = []
+  for (const id of ready) {
+    const res = harvestOrdinaryPlant(state, id)
+    if (!res) continue
+    harvested += 1
+    soldMoney += res.soldMoney
+    seedsRetained += res.seedsRetained
+    autoSown += res.autoSown
+    done.push(id)
+  }
+  if (!harvested) return { ...empty, reason: '还没熟，等它长熟再收' }
+  return { ok: true, harvested, soldMoney, seedsRetained, autoSown, plantIds: done }
+}
+
 export interface PlantResult {
   ok: boolean
   reason?: string
@@ -610,7 +659,7 @@ export function remainingGrowthDays(plant: PlantState): number {
 /**
  * 快速推进一株到成熟：
  * 收费 = max(5, ceil(跳过游戏天数 × 25)) money，有快进券优先用券；
- * 普通农田成熟即自动收割（卖粮/留种），gain 为本次卖粮所得。
+ * 普通农田在「自动收割」开着时成熟即收（卖粮/留种），gain 为本次卖粮所得；关着时只催熟。
  */
 export function fastForwardPlant(state: GameState, plantId: string): FastForwardResult {
   const plant = state.plants[plantId]
@@ -631,7 +680,8 @@ export function fastForwardPlant(state: GameState, plantId: string): FastForward
   plant.growth = 1
   plant.stage = 'mature'
   let gain = 0
-  if (!plant.inTrial && !plant.inLabBed) {
+  // 自动收割开着：快进到熟即收；关着（默认）：催熟后留田里，等玩家点「收割」
+  if (!plant.inTrial && !plant.inLabBed && state.settings?.autoHarvest === true) {
     const res = harvestOrdinaryPlant(state, plantId)
     gain = res?.soldMoney ?? 0
   }
@@ -733,9 +783,9 @@ function applyGrowth(
       }
     }
     if (!plant.inTrial && !plant.inLabBed && plant.stage === 'mature' && plant.growth >= 1) {
-      // 普通农田成熟即自动收割（卖粮 + 留种），不再按秒给钱；
-      // 引导期保熟株在田里：播种引导会直接快进到成熟，下一步还得靠它点开单株卡
-      if (state.tutorial.mode !== 'guided') toHarvest.push(plant.id)
+      // 普通农田成熟后：默认不自动收（熟株留在田里，玩家点「收割」）；
+      // 设置里打开「自动收割」才熟一株收一株。引导期先不收：播种会快进成熟，留给「翻翻底细 / 收第一茬」
+      if (state.tutorial.mode !== 'guided' && state.settings?.autoHarvest === true) toHarvest.push(plant.id)
     } else if (plant.stage === 'mature' && (plant.inTrial || plant.inLabBed)) {
       // 试验田品系小区 / 实验室小田地单株累积可留种的种子
       const seedGain = ph.seedPerSec * dtSec * (ph.shatter ? 0.35 : 1)

@@ -176,12 +176,29 @@ export function parseSave(raw: string): GameState | null {
     if (data.economyVersion !== ECONOMY_VERSION) {
       migrateEconomy(merged, typeof data.economyVersion === 'number' ? data.economyVersion : 0)
     }
+    // v0.29：新增引导步骤「收第一茬」（harvest-crop，排在 view-card 与 buy-neighbor 之间）
+    // 旧档若已走到 buy-neighbor（旧版没有这一步），补记为已领奖，避免进度点错位/重复发奖
+    if (merged.tutorial.mode === 'guided' && merged.tutorial.guideStep === 'buy-neighbor') {
+      if (!merged.tutorial.guideRewarded.includes('harvest-crop')) {
+        merged.tutorial.guideRewarded.push('harvest-crop')
+      }
+    }
     // 兼容旧档：修复前引导「种下狗尾草」自动快进的熟株会被自动收割，存档可能卡在「翻翻底细」且田里已空 → 退回上一步重种
     if (merged.tutorial.mode === 'guided' && merged.tutorial.guideStep === 'view-card') {
       const hasCrop = Object.values(merged.fields).some(
         (f) => f.use === 'crop' && f.plantIds?.some((id) => !!id),
       )
       if (!hasCrop) merged.tutorial.guideStep = 'plant-seed'
+    }
+    // 旧档卡在「收第一茬」但田里没有成熟株（比如熟株没了）→ 退回「种下狗尾草」重种一株（引导会快进到熟）
+    if (merged.tutorial.mode === 'guided' && merged.tutorial.guideStep === 'harvest-crop') {
+      const hasMature = Object.values(merged.plants).some(
+        (p) => p && !p.inTrial && !p.inLabBed && p.stage === 'mature' && p.growth >= 1,
+      )
+      if (!hasMature) {
+        merged.tutorial.guideStep = 'plant-seed'
+        merged.tutorial.guideRewarded = merged.tutorial.guideRewarded.filter((id) => id !== 'harvest-crop')
+      }
     }
     return merged
   } catch {
