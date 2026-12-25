@@ -1,6 +1,6 @@
 # BDFZFarmer 2.0 · 开发交接（给下一个 Agent）
 
-> 交接时间：2026-12-25 ｜ 当前版本 **v0.29**（HEAD `f561366`，分支 `main`）
+> 交接时间：2026-12-25 ｜ 当前版本 **v0.29**（v0.29 提交 `83e679f`，分支 `main`）
 > 读完这份文件就能直接接手开发；产品规则以设计文档为准，玩家文案以文案总表为准。
 
 ## 1. 仓库布局与先读材料
@@ -107,11 +107,11 @@ cd /workspace/bdfzfarmer-v2 && pnpm test     # 15 文件 146 条，~1.5s
 
 - 分支 `main`；commit 标题风格：`feat(v0.XX): 中文摘要` / `fix(v0.XX): …` / `refactor(v0.XX): …`（一版一提交，正文写清改了什么与验证）。
 - 每版完成顺序：改代码 → `pnpm test` → `pnpm type-check` → `pnpm build:all` → E2E/截图（如涉及）→ 设计文档追加 `> v0.XX 修订：…` 到顶部引用修订段（v0.29 之后）→ 总表若涉文案同步 → `git add -A && git commit`。
-- 历史版本记录：`git log --oneline`（20 个提交，v0.14→v0.29）与设计文档顶部修订段。
+- 历史版本记录：`git log --oneline`（22 个提交，v0.14→v0.29 + 交接文档/e2e 收编）与设计文档顶部修订段。
 - 交付物：`dist-single/index.html` 单文件包 + 更新后的设计文档/文案总表（过往经资料库上传并 present_files 交付）。
 
 ## 9. 当前状态速查
 
-- HEAD `f561366`（v0.29），工作区干净，无未提交改动（除本交接文件与 e2e 收编提交）。
+- 当前 HEAD `8a94a5d`（v0.29 `83e679f` + 交接文档 / e2e 收编提交），工作区干净。
 - 测试 15 文件 146 条全绿；`pnpm build:all` 通过；`dist-single/index.html` 约 1.2 MB。
-- 远端：交接时本地仓库尚未配置 remote；PR 目标由用户提供。
+- 远端：`origin` = `https://github.com/MengXinDL/BDFZFarmer.git`；已开 PR #2：`feat/bdfzfarmer-2.0` → `main`（OPEN，22 个提交、107 个新增文件，不改远端原 `v/`、`v2/`、`index.html`）。合并前 2.0 代码在 PR 分支上，合并后 `main` 才含 `bdfzfarmer-v2/`。
