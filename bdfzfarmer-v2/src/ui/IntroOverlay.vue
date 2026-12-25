@@ -30,7 +30,7 @@ function submit() {
         </div>
       </div>
 
-      <p class="lead">“就等你一个了，进来吧。”</p>
+      <p class="lead">“别站门口了，进来。我这儿缺个帮手。”</p>
 
       <label class="name-row">
         <span class="name-label">我喊你什么</span>
