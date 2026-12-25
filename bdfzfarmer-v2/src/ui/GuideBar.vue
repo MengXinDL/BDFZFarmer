@@ -35,7 +35,7 @@ function askSkip() {
       <div class="guide-head">
         <span class="step-title">{{ step.title }}</span>
         <div class="guide-dots" aria-hidden="true">
-          <i v-for="(s, i) in game.guideStepCount" :key="i" :class="{ on: i <= index, now: i === index }"></i>
+          <i v-for="(_, i) in game.guideStepCount" :key="i" :class="{ on: i <= index, now: i === index }"></i>
         </div>
         <button class="skip-btn" type="button" @click="askSkip">不听了</button>
       </div>

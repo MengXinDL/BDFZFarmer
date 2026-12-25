@@ -118,19 +118,6 @@ export interface TransgeneEvent {
 
 export type TransgeneGene = 'Bt' | 'EPSPS' | 'DREB' | 'R'
 
-export interface TransgeneDef {
-  gene: TransgeneGene
-  name: string
-  effects: {
-    pestResistance?: number
-    diseaseResistance?: number
-    tempLo?: number
-    moistLo?: number
-    herbicideSave?: boolean
-  }
-  description: string
-}
-
 export type Cytoplasm = 'N' | 'S'
 
 // ---------- 实验室（M4：组培流程） ----------

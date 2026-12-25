@@ -6,7 +6,7 @@ import { getLandTypeFromPos } from './land'
 import { getPosMoisture, getPosTemperature } from './noise'
 import { landPriceFactor, unlockCost } from './price'
 import { LAND_INFOS } from '@/game/config/landInfo'
-import type { ILandInfo, LandTypes } from './landTypes'
+import type { ILandInfo } from './landTypes'
 import type { LabState, OutbreakState, PlantState, SeedLot, TrialState } from './types'
 import { GUIDE_STEPS, GUIDE_TOTAL_REWARD, type GuideStepId, type Reward } from '@/game/config/guide'
 import { makeWildFoxtailLot, STARTER_LOT_ID } from './lots'
@@ -113,8 +113,6 @@ export interface CellPos {
   x: number
   y: number
 }
-
-export const ORIGIN: CellPos = { x: 0, y: 0 }
 
 export function cellKey(x: number, y: number): string {
   return `${x},${y}`

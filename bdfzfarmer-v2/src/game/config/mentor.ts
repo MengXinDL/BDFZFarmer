@@ -20,7 +20,6 @@ export interface MentorLine {
 }
 
 /** 角色只称「博导」，不另起姓名 */
-export const MENTOR_NAME = '博导'
 export const MENTOR_ROLE = '返聘博导 · 课题组长'
 export const DEFAULT_NICKNAME = '研究员'
 

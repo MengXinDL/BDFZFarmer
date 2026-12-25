@@ -4,11 +4,9 @@ import type {
   Genotype,
   Genome,
   LocusGenotype,
-  PlantState,
   Rng,
-  SpeciesDef,
 } from './types'
-import { getAlleleDef, getLocus, LOCUS_IDS, WILD_ALLELE } from '@/game/config/loci'
+import { getLocus, LOCUS_IDS, WILD_ALLELE } from '@/game/config/loci'
 
 /**
  * 遗传内核：配子、杂交、自交、加倍、单倍体、突变、育性
@@ -75,11 +73,6 @@ export function allelesAt(g: Genotype, locusId: string): Allele[] {
     if (pair) out.push(...pair)
   }
   return out
-}
-
-/** 某组内某位点的拷贝数（1=单拷贝/单价，2=双拷贝） */
-export function copyCount(g: Genotype, genome: string, locusId: string): number {
-  return g[genome]?.[locusId]?.length ?? 0
 }
 
 /** 每个染色体组是否都为双拷贝（可育的倍性条件） */
@@ -185,25 +178,6 @@ export function crossGenotypes(female: Genotype, male: Genotype, rng: Rng): Geno
   return crossGametes(createGamete(female, rng), createGamete(male, rng))
 }
 
-/** 批量自交后代（每粒独立分离） */
-export function selfPlant(_species: SpeciesDef, plant: Pick<PlantState, 'genotype'>, rng: Rng, count: number): Genotype[] {
-  const out: Genotype[] = []
-  for (let i = 0; i < count; i++) out.push(selfGenotype(plant.genotype, rng))
-  return out
-}
-
-/** 批量杂交后代 */
-export function crossPlants(
-  a: Pick<PlantState, 'genotype'>,
-  b: Pick<PlantState, 'genotype'>,
-  rng: Rng,
-  count: number,
-): Genotype[] {
-  const out: Genotype[] = []
-  for (let i = 0; i < count; i++) out.push(crossGenotypes(a.genotype, b.genotype, rng))
-  return out
-}
-
 /** 秋水仙素加倍：每个单拷贝 [a] → [a,a]；已是双拷贝的位点保持不变 */
 export function doubleGenome(g: Genotype): Genotype {
   const out: Genotype = {}
@@ -254,11 +228,6 @@ export function mutate(g: Genotype, rate: number, rng: Rng): MutationResult {
   return { genotype: out, hits }
 }
 
-/** 取某株的有效基因型：批次基因型 + 体细胞芽变（已写入 genotype 时直接深拷贝） */
-export function effectiveGenotype(plant: Pick<PlantState, 'genotype'>): Genotype {
-  return cloneGenotype(plant.genotype)
-}
-
 /**
  * 花粉可育判定：
  * - 核不育 msms（所有拷贝都是 ms=0）→ 花粉不育
@@ -277,19 +246,7 @@ export function pollenFertile(genotype: Genotype, cytoplasm: Cytoplasm = 'N'): b
   return true
 }
 
-/** 细胞质母系遗传 */
-export function inheritCytoplasm(mother: Cytoplasm): Cytoplasm {
-  return mother
-}
-
 /** 位点纯合判定：双拷贝且两份等位相同 */
 export function isLocusHomozygous(pair: LocusGenotype): boolean {
   return pair.length === 2 && pair[0] === pair[1]
-}
-
-/** 等位符号（调试/展示用：比如 d/d、w/D） */
-export function genotypeSymbols(g: Genotype, locusId: string): string {
-  return allelesAt(g, locusId)
-    .map((code) => getAlleleDef(locusId, code).symbol)
-    .join('/')
 }

@@ -11,7 +11,8 @@ import { useGameStore } from '@/stores/game'
 import { useUiStore } from '@/stores/ui'
 import { cellKey } from '@/game/core/state'
 import { getSpecies } from '@/game/config/species'
-import { CROSS_KNOWLEDGE_COST, plotLabel, trialPlotOffset } from '@/game/core/breed'
+import { LOT_ORIGIN_SHORT, stageLabelShort } from '@/game/config/labels'
+import { CROSS_KNOWLEDGE_COST, plotLabel, trialPlotOffset, trialPlotRepresentative } from '@/game/core/breed'
 import { cameraRef } from '@/game/render/cameraRef'
 import type { PlantState, TrialPlot, TrialPoolLot } from '@/game/core/types'
 
@@ -26,11 +27,7 @@ const pool = computed<TrialPoolLot[]>(() => trial.value?.pool ?? [])
 
 // ---------- 小区信息 ----------
 function firstPlant(plot: TrialPlot): PlantState | undefined {
-  for (const id of plot.plantIds) {
-    const p = game.plants[id]
-    if (p) return p
-  }
-  return undefined
+  return trialPlotRepresentative(plot, game.plants)
 }
 
 function speciesName(plot: TrialPlot): string {
@@ -38,17 +35,10 @@ function speciesName(plot: TrialPlot): string {
   return p ? getSpecies(p.speciesId).name : ''
 }
 
-function stageShort(p: PlantState): string {
-  if (p.stage === 'mature') return '熟'
-  if (p.stage === 'dead') return '枯'
-  if (p.stage === 'seedling') return '苗'
-  return '长'
-}
-
 function tagText(plot: TrialPlot): string {
   const p = firstPlant(plot)
   if (!p) return '空着'
-  return `${getSpecies(p.speciesId).name} · ${stageShort(p)}`
+  return `${getSpecies(p.speciesId).name} · ${stageLabelShort(p.stage)}`
 }
 
 function tagTitle(plot: TrialPlot): string {
@@ -111,6 +101,17 @@ function parentLabel(plot: TrialPlot): string {
   return `${plotLabel(plot.index)} ${sp || '小区'}`
 }
 
+/** 当前关注的小区（优先母本，其次父本）里的代表株：用来查看植株详情 */
+const focusPlant = computed<PlantState | undefined>(() => {
+  const plot = motherPlot.value ?? fatherPlot.value
+  return plot ? trialPlotRepresentative(plot, game.plants) : undefined
+})
+
+function openDetail() {
+  const p = focusPlant.value
+  if (p) ui.openPlantCard(p.id)
+}
+
 function executeBreed() {
   const c = cell.value
   if (!c || actionMode.value === 'none') return
@@ -162,18 +163,6 @@ onBeforeUnmount(() => {
 const poolOpen = ref(false)
 const renameTarget = ref<TrialPoolLot | null>(null)
 const renameValue = ref('')
-
-const originLabel: Record<string, string> = {
-  self: '自交',
-  cross: '杂交',
-  backcross: '回交',
-  dh: '加倍',
-  mutagen: '诱变',
-  transgenic: '转基因',
-  fusion: '融合',
-  clone: '组培',
-  import: '引种',
-}
 
 function askPromote(entry: TrialPoolLot) {
   renameTarget.value = entry
@@ -279,14 +268,23 @@ watch(
           >
             {{ actionLabel }}
           </button>
+          <button
+            class="info-btn"
+            type="button"
+            :disabled="!focusPlant"
+            title="看这株的长势和性状"
+            @click="openDetail"
+          >
+            详情
+          </button>
           <button class="pool-btn" :class="{ on: poolOpen }" type="button" @click="poolOpen = !poolOpen">
             种子池 <b>{{ pool.length }}</b>
           </button>
         </div>
         <p class="dock-hint">
           <template v-if="actionMode === 'none'">直接点田里的小区选母本；点空格就能播种</template>
-          <template v-else-if="actionMode === 'self'">再点一块就是杂交；只按「自交留种」也行</template>
-          <template v-else>母本 × 父本 → F1（细胞质随母本）</template>
+          <template v-else-if="actionMode === 'self'">再点一块就是杂交；只按「自交留种」也行 · 点「详情」看这株</template>
+          <template v-else>母本 × 父本 → F1（细胞质随母本）· 点「详情」看这株</template>
         </p>
       </div>
 
@@ -304,7 +302,7 @@ watch(
               <b>{{ e.defaultName }}</b>
               <span>
                 {{ getSpecies(e.speciesId).name }} · 纯度 {{ e.purity }}% · 第 {{ e.generation }} 代 ·
-                {{ originLabel[e.origin] ?? e.origin }} · {{ plotLabel(e.sourcePlot) }} 来源
+                {{ LOT_ORIGIN_SHORT[e.origin] ?? e.origin }} · {{ plotLabel(e.sourcePlot) }} 来源
               </span>
               <em>约 {{ e.count }} 粒</em>
             </div>
@@ -599,6 +597,25 @@ watch(
   background: #e9e0cf;
   box-shadow: 0 3px 0 #b9a98f;
   color: #8f7a5c;
+  cursor: default;
+}
+.info-btn {
+  flex: none;
+  min-height: 40px;
+  padding: 0 11px;
+  border-radius: 12px;
+  border: 2px solid #b67840;
+  background: #fff6e2;
+  color: var(--brown-800);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 900;
+  cursor: pointer;
+}
+.info-btn:disabled {
+  border-color: #b9a98f;
+  background: #ece4d3;
+  color: #9a8a75;
   cursor: default;
 }
 .pool-btn {

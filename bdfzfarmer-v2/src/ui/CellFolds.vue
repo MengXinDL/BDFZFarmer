@@ -8,10 +8,9 @@ import { useGameStore } from '@/stores/game'
 import { useUiStore } from '@/stores/ui'
 import { cellInfo, cellKey, neighbors4 } from '@/game/core/state'
 import { getSpecies } from '@/game/config/species'
+import { purityLabel, purityTone, stageLabel } from '@/game/config/labels'
 import {
-  FIELD_LODGING_SAFE_UNITS,
   FIELD_SLOTS,
-  fieldDensityFactor,
   fieldDiversityFactor,
   fieldLodgingRisk,
   fieldPlantIds,
@@ -167,7 +166,6 @@ function onAutoSowChange(e: Event) {
   if (!f) return
   game.setFieldAutoSow(f.x, f.y, (e.target as HTMLInputElement).checked)
 }
-const densityFactor = computed(() => fieldDensityFactor(field.value))
 const diversityFactor = computed(() => (field.value ? fieldDiversityFactor(game, field.value) : 1))
 // 本格实际病虫害压力（爆发扩散 × 疏密 × 间行多样性）
 const pestPressurePct = computed(() => {
@@ -190,22 +188,6 @@ function spOf(p: PlantState) {
 function openPlant(p: PlantState) {
   ui.openPlantCard(p.id)
 }
-const purityTone = computed(() => {
-  const p = plant.value?.purity ?? 0
-  return p >= 100 ? 'is-pure' : p >= 80 ? 'is-near' : 'is-mix'
-})
-const purityLabel = computed(() => {
-  const p = plant.value?.purity ?? 0
-  return p >= 100 ? '纯系' : p >= 80 ? '近纯' : '杂合/待纯化'
-})
-const stageLabel = computed(() => {
-  const p = plant.value
-  if (!p) return ''
-  if (p.stage === 'mature') return '成熟'
-  if (p.stage === 'seedling') return '苗期'
-  if (p.stage === 'growing') return '生长期'
-  return '枯死'
-})
 const remainText = computed(() => {
   const p = plant.value
   if (!p) return ''
@@ -468,9 +450,9 @@ function fmtDays(sec: number): string {
             <div><em>品种</em><b>{{ species.name }} · #{{ plant.id }} · 单元位 {{ (plant.slotInField ?? 0) + 1 }}</b></div>
             <div>
               <em>纯度</em>
-              <b><span class="purity" :class="purityTone">{{ ph.purity }}% · {{ purityLabel }}</span></b>
+              <b><span class="purity" :class="purityTone(plant.purity)">{{ ph.purity }}% · {{ purityLabel(ph.purity) }}</span></b>
             </div>
-            <div><em>阶段</em><b>{{ stageLabel }} {{ Math.floor(plant.growth * 100) }}%</b></div>
+            <div><em>阶段</em><b>{{ plant ? stageLabel(plant.stage) : '' }} {{ Math.floor(plant.growth * 100) }}%</b></div>
             <div><em>熟期</em><b>{{ ph.growthDays.toFixed(1) }} 游戏日</b></div>
             <div><em>株高</em><b>{{ ph.height.toFixed(1) }} cm</b></div>
             <div><em>一季产粮</em><b>¥{{ fmtAmount(harvestGrainValue(plant, game.gameDaySeconds)) }}（熟了卖）</b></div>

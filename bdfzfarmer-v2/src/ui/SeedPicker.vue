@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { useGameStore } from '@/stores/game'
 import { useUiStore } from '@/stores/ui'
 import { getSpecies } from '@/game/config/species'
+import { LOT_ORIGIN_LABELS, purityTone } from '@/game/config/labels'
 import { plotLabel } from '@/game/core/breed'
 import { FIELD_SLOTS, fieldPlantIds } from '@/game/core/plants'
 import { cellKey } from '@/game/core/state'
@@ -30,27 +31,6 @@ const targetCount = computed(() => {
   return Math.min(freeSlots.value, Math.max(0, targetUnits.value - filled.value))
 })
 const guidingText = computed(() => (targetUnits.value >= FIELD_SLOTS ? '种满' : `播到${targetUnits.value}单元`))
-const originLabel: Record<string, string> = {
-  self: '自交后代',
-  cross: '杂交后代',
-  backcross: '回交后代',
-  dh: '单倍体加倍',
-  mutagen: '诱变',
-  transgenic: '转基因',
-  fusion: '体细胞融合',
-  clone: '组培无性系',
-  import: '野生引种',
-}
-
-function purityTone(p: number): string {
-  return p >= 100 ? 'is-pure' : p >= 80 ? 'is-near' : 'is-mix'
-}
-
-function purityText(lot: (typeof lots.value)[number]): string {
-  const sp = getSpecies(lot.speciesId)
-  return `${sp.name} · 纯度 ${lot.purity}%`
-}
-
 function plant(lotId: string) {
   const p = picker.value
   if (!p) return
@@ -173,7 +153,7 @@ function close() {
                 <span v-if="lot.purity >= 100" class="pure-tag">纯系</span>
               </span>
               <span class="lot-line2">
-                {{ originLabel[lot.origin] ?? lot.origin }} · 第 {{ lot.generation }} 代 · 约
+                {{ LOT_ORIGIN_LABELS[lot.origin] ?? lot.origin }} · 第 {{ lot.generation }} 代 · 约
                 {{ getSpecies(lot.speciesId).base.growthDays }} 游戏日成熟 · 每单元约
                 {{ getSpecies(lot.speciesId).plantsPerUnit ?? 1000 }} 株
               </span>

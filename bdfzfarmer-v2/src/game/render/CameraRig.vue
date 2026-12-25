@@ -59,6 +59,14 @@ let zoomAccum = 0
 /** 试验田近景下的按下记录（抬手没怎么动才算点小区） */
 let focusDown: { id: number; x: number; y: number } | null = null
 
+function releasePointer(e: PointerEvent) {
+  try {
+    dom?.releasePointerCapture(e.pointerId)
+  } catch {
+    /* ignore */
+  }
+}
+
 function clampZoom(z: number): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z))
 }
@@ -223,24 +231,23 @@ function handleTap(clientX: number, clientY: number) {
   }
 }
 
-function onPointerDown(e: PointerEvent) {
-  if (ui.trialScene) {
-    if (e.pointerType === 'mouse' && e.button !== 0) return
-    focusDown = { id: e.pointerId, x: e.clientX, y: e.clientY }
-    try {
-      dom?.setPointerCapture(e.pointerId)
-    } catch {
-      /* ignore */
-    }
-    return
-  }
-  if (e.pointerType === 'mouse' && e.button !== 0) return
-  if (e.pointerType !== 'mouse') e.preventDefault()
+function capturePointer(e: PointerEvent) {
   try {
     dom?.setPointerCapture(e.pointerId)
   } catch {
     /* ignore */
   }
+}
+
+function onPointerDown(e: PointerEvent) {
+  if (e.pointerType === 'mouse' && e.button !== 0) return
+  if (ui.trialScene) {
+    focusDown = { id: e.pointerId, x: e.clientX, y: e.clientY }
+    capturePointer(e)
+    return
+  }
+  if (e.pointerType !== 'mouse') e.preventDefault()
+  capturePointer(e)
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
 
   if (pointers.size === 1) {
@@ -331,22 +338,14 @@ function onPointerUp(e: PointerEvent) {
   if (focusDown && focusDown.id === e.pointerId) {
     const moved = Math.hypot(e.clientX - focusDown.x, e.clientY - focusDown.y)
     focusDown = null
-    try {
-      dom?.releasePointerCapture(e.pointerId)
-    } catch {
-      /* ignore */
-    }
+    releasePointer(e)
     if (moved < 9) handleTap(e.clientX, e.clientY)
     if (e.pointerType === 'mouse') handleHover(e.clientX, e.clientY)
     return
   }
   if (!pointers.has(e.pointerId)) return
   pointers.delete(e.pointerId)
-  try {
-    dom?.releasePointerCapture(e.pointerId)
-  } catch {
-    /* ignore */
-  }
+  releasePointer(e)
 
   // 捏合结束仍有一根手指在屏上：转为单指继续拖，但本次手势不再触发点击
   if (pointers.size > 0) {

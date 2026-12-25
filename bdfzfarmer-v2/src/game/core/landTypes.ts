@@ -52,13 +52,6 @@ export enum LandTypes {
   BURNING_FLOODED = (1 << 20) | 16,
 }
 
-export interface ILand {
-  position: [number, number]
-  type: LandTypes
-  moisture: number
-  temperature: number
-}
-
 export interface ILandInfo {
   color: number
   name: string
@@ -79,20 +72,4 @@ export const TEMPERATURE_RANGE: Record<Exclude<Temperatures, Temperatures.NONE>,
   [Temperatures.WARM]: [1, 2],
   [Temperatures.HOT]: [2, 3],
   [Temperatures.BURNING]: [3, 4],
-}
-
-export const TEMPERATURE_NAMES: Record<Exclude<Temperatures, Temperatures.NONE>, string> = {
-  [Temperatures.FROZEN]: '极寒',
-  [Temperatures.COLD]: '寒冷',
-  [Temperatures.WARM]: '温暖',
-  [Temperatures.HOT]: '炎热',
-  [Temperatures.BURNING]: '灼热',
-}
-
-export const MOISTURE_NAMES: Record<Exclude<Moistures, Moistures.NONE>, string> = {
-  [Moistures.ARID]: '干旱',
-  [Moistures.DRY]: '干燥',
-  [Moistures.NORMAL]: '适中',
-  [Moistures.WET]: '潮湿',
-  [Moistures.FLOODED]: '水浸',
 }

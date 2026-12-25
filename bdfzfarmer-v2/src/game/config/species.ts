@@ -165,8 +165,6 @@ export const SPECIES: Record<string, SpeciesDef> = {
   },
 }
 
-export const SPECIES_IDS = Object.keys(SPECIES)
-
 export function getSpecies(id: string): SpeciesDef {
   const s = SPECIES[id]
   if (!s) throw new Error(`未知物种: ${id}`)

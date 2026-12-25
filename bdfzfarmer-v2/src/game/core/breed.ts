@@ -551,6 +551,23 @@ export function plantInSmallField(
   return { ok: true, plantId: id }
 }
 
+/** 小区代表株：优先成熟未留种 → 成熟 → 第一株（近景选亲本 / 查看详情共用） */
+export function trialPlotRepresentative(
+  plot: Pick<TrialPlot, 'plantIds'>,
+  plants: Record<string, PlantState>,
+): PlantState | undefined {
+  const list: PlantState[] = []
+  for (const id of plot.plantIds) {
+    const p = plants[id]
+    if (p) list.push(p)
+  }
+  return (
+    list.find((p) => p.stage === 'mature' && !p.seedHarvested) ??
+    list.find((p) => p.stage === 'mature') ??
+    list[0]
+  )
+}
+
 /** 取试验田里所有植株（按小区、株序） */
 export function trialPlants(state: Pick<GameState, 'fields' | 'plants'>, x: number, y: number): PlantState[] {
   const trial: TrialState | undefined = state.fields[cellKey(x, y)]?.trial

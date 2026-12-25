@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useGameStore } from '@/stores/game'
 import { useUiStore } from '@/stores/ui'
 import { getSpecies } from '@/game/config/species'
+import { LOT_ORIGIN_LABELS, purityTone } from '@/game/config/labels'
 import { CROSS_KNOWLEDGE_COST, TRIAL_BUILD_COST, harvestSeedCount } from '@/game/core/breed'
 import { effectiveFertility, pollenFertile } from '@/game/core/genetics'
 import { fieldPlantIds } from '@/game/core/plants'
@@ -107,18 +108,6 @@ function openTrialAt(x: number, y: number) {
 const species = computed(() => (mother.value ? getSpecies(mother.value.speciesId) : undefined))
 const ph = computed(() => mother.value?.phenotype)
 const motherLot = computed(() => (mother.value ? game.lots[mother.value.lotId] : undefined))
-
-const originLabel: Record<string, string> = {
-  self: '自交后代',
-  cross: '杂交后代',
-  backcross: '回交后代',
-  dh: '单倍体加倍',
-  mutagen: '诱变',
-  transgenic: '转基因',
-  fusion: '体细胞融合',
-  clone: '组培无性系',
-  import: '野生引种',
-}
 
 const fertilityText = computed(() => {
   const m = mother.value
@@ -272,12 +261,12 @@ function pickFather(p: PlantState) {
         <div class="m-main">
           <div class="m-line1">
             <b>{{ species?.name }} #{{ mother.id }}</b>
-            <span class="badge" :class="mother.purity >= 100 ? 'is-pure' : mother.purity >= 80 ? 'is-near' : 'is-mix'">
+            <span class="badge" :class="purityTone(mother.purity)">
               纯度 {{ mother.purity }}%
             </span>
           </div>
           <div class="m-line2">
-            {{ originLabel[motherLot?.origin ?? 'import'] ?? '引种' }} · 第 {{ mother.generation }} 代 ·
+            {{ LOT_ORIGIN_LABELS[motherLot?.origin ?? 'import'] ?? '引种' }} · 第 {{ mother.generation }} 代 ·
             {{ fertilityText }}
             <template v-if="!pollenOk"> · 花粉不育</template>
             <template v-if="mother.backgroundRecovery !== undefined">

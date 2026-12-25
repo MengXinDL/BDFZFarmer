@@ -18,6 +18,7 @@ import {
   promoteTrialLot,
   selfPlantLot,
   trialPatchSize,
+  trialPlotRepresentative,
   trialPlotAtPoint,
   trialPlotOffset,
   trialPlotCount,
@@ -333,6 +334,26 @@ describe('M3 试验田', () => {
     expect(plots[1]!.plantIds).toHaveLength(0)
     expect(plots[2]!.plantIds[0]).toBe(id0)
     expect(s.plants[id0]!.plotIndex).toBe(2)
+  })
+})
+
+describe('小区代表株（近景选亲本 / 查看详情共用）', () => {
+  it('优先成熟未留种 → 成熟 → 第一株；空小区返回 undefined', () => {
+    const mk = (id: string, stage: PlantState['stage'], harvested = false) =>
+      ({ id, stage, seedHarvested: harvested }) as PlantState
+    const plants = {
+      a: mk('a', 'growing'),
+      b: mk('b', 'mature', true),
+      c: mk('c', 'mature'),
+      d: mk('d', 'mature', false),
+    } as Record<string, PlantState>
+    expect(trialPlotRepresentative({ plantIds: ['a'] }, plants)?.id).toBe('a')
+    expect(trialPlotRepresentative({ plantIds: ['a', 'b'] }, plants)?.id).toBe('b')
+    expect(trialPlotRepresentative({ plantIds: ['a', 'b', 'c'] }, plants)?.id).toBe('c')
+    // 两株都成熟未留种时按株序取第一株
+    expect(trialPlotRepresentative({ plantIds: ['a', 'b', 'd', 'c'] }, plants)?.id).toBe('d')
+    expect(trialPlotRepresentative({ plantIds: ['missing'] }, plants)).toBeUndefined()
+    expect(trialPlotRepresentative({ plantIds: [] }, plants)).toBeUndefined()
   })
 })
 

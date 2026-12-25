@@ -58,11 +58,3 @@ export function randRange(rng: Rng, min: number, max: number): number {
 export function randNormalish(rng: Rng): number {
   return ((rng() + rng() + rng()) / 3) * 2 - 1
 }
-
-export function randInt(rng: Rng, min: number, maxInclusive: number): number {
-  return Math.floor(randRange(rng, min, maxInclusive + 1))
-}
-
-export function pickOne<T>(rng: Rng, arr: readonly T[]): T {
-  return arr[Math.floor(rng() * arr.length) % arr.length] as T
-}

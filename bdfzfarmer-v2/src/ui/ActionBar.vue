@@ -29,6 +29,7 @@ import {
   trialUpgradeCost,
 } from '@/game/core/breed'
 import { getSpecies } from '@/game/config/species'
+import { purityTone } from '@/game/config/labels'
 import { LAND_INFOS } from '@/game/config/landInfo'
 import type { ILandInfo } from '@/game/core/landTypes'
 import type { PlantState } from '@/game/core/types'
@@ -402,7 +403,7 @@ function colorHex(landType: number): string {
             <span
               v-if="speciesCount === 1"
               class="purity"
-              :class="plant.purity >= 100 ? 'is-pure' : plant.purity >= 80 ? 'is-near' : 'is-mix'"
+              :class="purityTone(plant.purity)"
             >
               纯度 {{ plant.purity }}%
             </span>

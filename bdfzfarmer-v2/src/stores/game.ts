@@ -115,9 +115,6 @@ export const useGameStore = defineStore('game', {
     guideIndex(state) {
       return guideStepIndex(state.tutorial.guideStep)
     },
-    isGuided(state) {
-      return state.tutorial.mode === 'guided'
-    },
     guideStepCount() {
       return GUIDE_STEPS.length
     },
@@ -166,11 +163,6 @@ export const useGameStore = defineStore('game', {
 
     setDialogueFrequency(freq: GameState['settings']['dialogueFrequency']) {
       this.settings.dialogueFrequency = freq
-      this.persist()
-    },
-
-    setUserSpeed(speed: 1 | 2 | 4) {
-      this.userSpeed = speed
       this.persist()
     },
 

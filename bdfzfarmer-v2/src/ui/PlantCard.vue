@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { useGameStore } from '@/stores/game'
 import { useUiStore } from '@/stores/ui'
 import { getSpecies } from '@/game/config/species'
+import { purityLabel, purityTone, stageLabel } from '@/game/config/labels'
 import {
   FIELD_SLOTS,
   fieldPlantIds,
@@ -43,24 +44,6 @@ function stepSibling(d: number) {
   const id = arr[i]
   if (id) ui.openPlantCard(id)
 }
-
-const stageLabel = computed(() => {
-  const p = plant.value
-  if (!p) return ''
-  if (p.stage === 'mature') return '成熟'
-  if (p.stage === 'seedling') return '苗期'
-  if (p.stage === 'growing') return '生长期'
-  return '枯死'
-})
-
-const purityTone = computed(() => {
-  const p = plant.value?.purity ?? 0
-  return p >= 100 ? 'is-pure' : p >= 80 ? 'is-near' : 'is-mix'
-})
-const purityLabel = computed(() => {
-  const p = plant.value?.purity ?? 0
-  return p >= 100 ? '纯系' : p >= 80 ? '近纯' : '杂合/待纯化'
-})
 
 const remainText = computed(() => {
   const p = plant.value
@@ -104,7 +87,7 @@ const tags = computed(() => {
     <div class="pc-name">
       <b>{{ species.name }}</b>
       <span class="pc-id">#{{ plant.id }}</span>
-      <span class="pc-purity" :class="purityTone">纯度 {{ ph.purity }}% · {{ purityLabel }}</span>
+      <span class="pc-purity" :class="purityTone(ph.purity)">纯度 {{ ph.purity }}% · {{ purityLabel(ph.purity) }}</span>
       <span v-if="siblings.length > 1" class="pc-switch">
         <button type="button" aria-label="同格上一株" @click="stepSibling(-1)">‹</button>
         <span>{{ sibIndex + 1 }}/{{ siblings.length }}</span>
@@ -114,7 +97,7 @@ const tags = computed(() => {
 
     <div class="pc-progress">
       <div class="bar"><i :style="{ width: Math.round(plant.growth * 100) + '%' }"></i></div>
-      <span>{{ stageLabel }} {{ Math.floor(plant.growth * 100) }}%</span>
+      <span>{{ stageLabel(plant.stage) }} {{ Math.floor(plant.growth * 100) }}%</span>
     </div>
 
     <div class="pc-grid">
@@ -199,7 +182,7 @@ const tags = computed(() => {
 <style scoped>
 .plant-card {
   position: fixed;
-  z-index: 28;
+  z-index: 58;
   right: calc(var(--safe-right) + 16px);
   top: calc(var(--safe-top) + 92px);
   width: 306px;

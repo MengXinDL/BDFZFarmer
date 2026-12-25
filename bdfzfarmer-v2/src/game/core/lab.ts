@@ -176,10 +176,6 @@ export function makeMedium(recipe: MediumRecipe): Medium {
   }
 }
 
-export function mediumRecipeName(recipe: MediumRecipe): string {
-  return RECIPES[recipe].name
-}
-
 // ---------- 阶段与温光 ----------
 
 /** 阶段顺序（花药/茎尖：接种→愈伤→分化(芽)→生根→成苗；幼胚拯救跳过愈伤） */
@@ -375,10 +371,6 @@ function nextStageOf(kind: CultureKind, stage: CultureStage): CultureStage | nul
 
 function isActiveStage(stage: CultureStage): boolean {
   return stage === 'inoculated' || stage === 'callus' || stage === 'shoot' || stage === 'root'
-}
-
-export function isCultureActive(c: Culture): boolean {
-  return isActiveStage(c.stage)
 }
 
 /** 可秋水仙素加倍：仍在培养/成苗、未加倍过、且当前倍性不育（单拷贝组） */

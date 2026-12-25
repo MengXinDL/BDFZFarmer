@@ -3,7 +3,8 @@ import { computed } from 'vue'
 import { useGameStore } from '@/stores/game'
 import { useUiStore } from '@/stores/ui'
 import { getSpecies } from '@/game/config/species'
-import { plotLabel } from '@/game/core/breed'
+import { stageLabel } from '@/game/config/labels'
+import { plotLabel, trialPlants } from '@/game/core/breed'
 import { cellKey } from '@/game/core/state'
 import type { PlantState } from '@/game/core/types'
 import AppIcon from './AppIcon.vue'
@@ -29,12 +30,6 @@ const trial = computed(() => field.value?.trial)
 const level = computed(() => trial.value?.level ?? 1)
 const plantedCount = computed(() => trial.value?.plots.filter((p) => p.plantIds.length > 0).length ?? 0)
 
-function stageShort(p: PlantState): string {
-  if (p.stage === 'mature') return '成熟'
-  if (p.stage === 'seedling') return '苗期'
-  return '生长'
-}
-
 function speciesOfLot(lotId?: string) {
   const lot = lotId ? game.lots[lotId] : undefined
   return lot ? getSpecies(lot.speciesId) : undefined
@@ -48,16 +43,8 @@ function plotSpecies(plot: { lotId?: string; plantIds: string[] }) {
 }
 
 const allPlants = computed<PlantState[]>(() => {
-  const t = trial.value
-  if (!t) return []
-  const out: PlantState[] = []
-  for (const plot of t.plots) {
-    for (const id of plot.plantIds) {
-      const p = game.plants[id]
-      if (p) out.push(p)
-    }
-  }
-  return out
+  const c = cell.value
+  return c ? trialPlants(game, c.x, c.y) : []
 })
 
 const picked = computed<PlantState | undefined>(() =>
@@ -185,7 +172,7 @@ function sow(plotIndex: number) {
               >
                 <span class="p-id">#{{ pid }}</span>
                 <span class="p-stage" :class="{ mature: game.plants[pid]?.stage === 'mature' }">
-                  {{ game.plants[pid] ? stageShort(game.plants[pid]!) : '' }}
+                  {{ game.plants[pid] ? stageLabel(game.plants[pid]!.stage) : '' }}
                   <template v-if="(game.plants[pid]?.growth ?? 0) < 1">
                     {{ Math.floor((game.plants[pid]?.growth ?? 0) * 100) }}%
                   </template>
@@ -233,7 +220,7 @@ function sow(plotIndex: number) {
         <div class="pk-main">
           <b>{{ plantTag(picked) }} · {{ getSpecies(picked.speciesId).name }}</b>
           <span>
-            纯度 {{ picked.purity }}% · {{ stageShort(picked) }} {{ Math.floor(picked.growth * 100) }}% ·
+            纯度 {{ picked.purity }}% · {{ stageLabel(picked.stage) }} {{ Math.floor(picked.growth * 100) }}% ·
             株高 {{ picked.phenotype.height.toFixed(1) }}cm · 测产 ¥{{ fmtRate(picked.phenotype.yieldPerSec) }}/秒 ·
             种子累积 {{ picked.seedAccum.toFixed(1) }} 粒
           </span>

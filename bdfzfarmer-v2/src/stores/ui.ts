@@ -4,7 +4,7 @@ import { cellKey, neighbors4, type CellPos } from '@/game/core/state'
 import type { GameState } from '@/game/core/state'
 import type { PlantState } from '@/game/core/types'
 import { findSamplingLabs, LAB_BUILD_COST, type SamplingLabChoice } from '@/game/core/lab'
-import { TRIAL_BUILD_COST } from '@/game/core/breed'
+import { TRIAL_BUILD_COST, trialPlotRepresentative } from '@/game/core/breed'
 import { useGameStore } from './game'
 
 export type LabStationKey = 'media' | 'bench' | 'shelf' | 'field' | 'colchicine'
@@ -93,10 +93,8 @@ export const useUiStore = defineStore('ui', {
       this.introOpen = !game.tutorial.introDone
       this.ready = true
     },
-
-    // ---------- 选择/悬停 ----------
-    selectCell(x: number, y: number) {
-      this.selected = { x, y }
+    /** 收起所有浮层面板（单株卡 / 选种器 / 育种台 / 试验田面板 / 实验室与取材弹窗）；不动 selected 与近景 */
+    closeSheets() {
       this.plantCardId = null
       this.plantCardReturn = null
       this.seedPicker = null
@@ -104,12 +102,18 @@ export const useUiStore = defineStore('ui', {
       this.breedHub = false
       this.trialPanel = null
       this.trialPickedId = null
-      this.closeTrialScene()
       this.labScene = null
       this.labStation = null
       this.labCultureId = null
       this.labSourcePlantId = null
       this.labTransfer = null
+    },
+
+    // ---------- 选择/悬停 ----------
+    selectCell(x: number, y: number) {
+      this.selected = { x, y }
+      this.closeSheets()
+      this.closeTrialScene()
       const game = useGameStore()
       game.onCellSelected(x, y)
       if (game.tutorial.mode !== 'guided') {
@@ -130,18 +134,8 @@ export const useUiStore = defineStore('ui', {
     },
     clearSelection() {
       this.selected = null
-      this.plantCardId = null
-      this.plantCardReturn = null
-      this.breedPlantId = null
-      this.breedHub = false
-      this.trialPanel = null
-      this.trialPickedId = null
+      this.closeSheets()
       this.closeTrialScene()
-      this.labScene = null
-      this.labStation = null
-      this.labCultureId = null
-      this.labSourcePlantId = null
-      this.labTransfer = null
     },
     setHover(cell: CellPos | null) {
       if (cell === null && this.hovered === null) return
@@ -370,35 +364,18 @@ export const useUiStore = defineStore('ui', {
     },
     /** HUD「育种」入口：总览（可留种母本列表 + 试验田列表），未选母本 */
     openBreedHub() {
+      this.closeSheets()
       this.breedHub = true
-      this.breedPlantId = null
-      this.seedPicker = null
-      this.trialPanel = null
-      this.plantCardId = null
       this.taskOpen = false
       this.settingsOpen = false
-      this.labScene = null
-      this.labStation = null
-      this.labCultureId = null
-      this.labSourcePlantId = null
-      this.labTransfer = null
     },
     closeBreed() {
       this.breedPlantId = null
       this.breedHub = false
     },
     openTrialPanel(x: number, y: number) {
-      this.breedPlantId = null
-      this.breedHub = false
-      this.plantCardId = null
-      this.plantCardReturn = null
-      this.trialPickedId = null
+      this.closeSheets()
       this.closeTrialScene()
-      this.labScene = null
-      this.labStation = null
-      this.labCultureId = null
-      this.labSourcePlantId = null
-      this.labTransfer = null
       this.trialPanel = { x, y }
       this.mentorTip('tip-breed-once')
     },
@@ -408,18 +385,7 @@ export const useUiStore = defineStore('ui', {
     },
     /** 进入试验田近景详细查看（相机推进子场景） */
     openTrialScene(x: number, y: number) {
-      this.breedPlantId = null
-      this.breedHub = false
-      this.plantCardId = null
-      this.plantCardReturn = null
-      this.trialPanel = null
-      this.trialPickedId = null
-      this.seedPicker = null
-      this.labScene = null
-      this.labStation = null
-      this.labCultureId = null
-      this.labSourcePlantId = null
-      this.labTransfer = null
+      this.closeSheets()
       this.trialScene = { x, y }
       this.trialMotherPlot = null
       this.trialFatherPlot = null
@@ -476,15 +442,7 @@ export const useUiStore = defineStore('ui', {
       const rep = (idx: number | null): PlantState | undefined => {
         if (idx == null) return undefined
         const plot = plots.find((p) => p.index === idx)
-        if (!plot) return undefined
-        const list = plot.plantIds
-          .map((id) => game.plants[id])
-          .filter((p): p is PlantState => !!p)
-        return (
-          list.find((p) => p.stage === 'mature' && !p.seedHarvested) ??
-          list.find((p) => p.stage === 'mature') ??
-          list[0]
-        )
+        return plot ? trialPlotRepresentative(plot, game.plants) : undefined
       }
       const m = rep(this.trialMotherPlot)
       if (!m) return { ok: false, reason: '先点一个小区当母本' }
@@ -543,9 +501,6 @@ export const useUiStore = defineStore('ui', {
     closeLabCulture() {
       this.labCultureId = null
     },
-    clearLabSource() {
-      this.labSourcePlantId = null
-    },
 
     /**
      * 单株卡「组培取材」：把植株材料送到相邻/可用实验室。
@@ -603,19 +558,8 @@ export const useUiStore = defineStore('ui', {
       this.settingsOpen = false
       this.seedLibraryOpen = false
       this.confirm = null
-      this.plantCardId = null
-      this.plantCardReturn = null
-      this.seedPicker = null
-      this.breedPlantId = null
-      this.breedHub = false
-      this.trialPanel = null
-      this.trialPickedId = null
+      this.closeSheets()
       this.closeTrialScene()
-      this.labScene = null
-      this.labStation = null
-      this.labCultureId = null
-      this.labSourcePlantId = null
-      this.labTransfer = null
       this.mentorTipIndex = 0
       this.camX = 0
       this.camZ = 0

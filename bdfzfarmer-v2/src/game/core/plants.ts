@@ -42,9 +42,6 @@ export const FIELD_SLOT_LAYOUT: ReadonlyArray<{ ox: number; oz: number; scale: n
   }
   return out
 })()
-/** 旧名兼容（v0.18 曾称“穴”）；等同于 FIELD_SLOT_LAYOUT */
-export const FIELD_HILL_LAYOUT = FIELD_SLOT_LAYOUT
-
 /** 稀疏/密植对病虫害的放大：1 单元时 ×0.65，满 16 单元 ×1.0（线性插值，体现疏密差异） */
 export const FIELD_DENSITY_MIN_FACTOR = 0.65
 /** 同格 2 个及以上品系（间行混种）时的病虫害压力系数（多样性屏障） */
@@ -104,11 +101,6 @@ export function fieldSlotIds(field: FieldState | undefined): Array<string | null
 /** 本格已种单元数（对象数，0..16） */
 export function fieldPlantCount(field: FieldState | undefined): number {
   return fieldPlantIds(field).length
-}
-
-/** 下一个空株位序号；满格返回 -1 */
-export function fieldFreeSlot(field: FieldState | undefined): number {
-  return fieldSlotIds(field).indexOf(null)
 }
 
 export function fieldHasPlants(field: FieldState | undefined): boolean {
@@ -246,20 +238,6 @@ export function stageForGrowth(growth: number): PlantState['stage'] {
   if (growth >= 1) return 'mature'
   if (growth < 0.25) return 'seedling'
   return 'growing'
-}
-
-/** 各生长阶段的产出/生长系数 */
-export function stageYieldFactor(stage: PlantState['stage']): number {
-  switch (stage) {
-    case 'seedling':
-      return 0.25
-    case 'growing':
-      return 0.6
-    case 'mature':
-      return 1
-    default:
-      return 0
-  }
 }
 
 // ---------- 普通农田：留种率 / 自动播种 / 成熟一次性收割 ----------
