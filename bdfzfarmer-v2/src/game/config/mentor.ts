@@ -22,9 +22,12 @@ export const MENTOR_NAME = '博导'
 export const MENTOR_ROLE = '返聘博导 · 课题组长'
 
 export const MENTOR_LINES: Record<string, MentorLine> = {
-  'intro-1': { id: 'intro-1', text: '你就是新来的小研究员？行，站里条件一般，先凑合。' },
+  'intro-1': { id: 'intro-1', text: '你就是新来的小研究员？行。地表生态早毁了，咱们全站搬到天上，条件一般，先凑合。' },
   'intro-2': { id: 'intro-2', text: '脚下这块浮岛是咱们全部家当，云海下面全是没开垦的地。' },
-  'intro-3': { id: 'intro-3', text: '先说好，我这儿不管你是来做论文还是来种地，浮岛都得一块一块自己挣。' },
+  'intro-3': {
+    id: 'intro-3',
+    text: '搬上来时就带了一点点野生种子——往后把庄稼杂交选育出来的大任务，就交给你了。',
+  },
   'intro-choice': {
     id: 'intro-choice',
     choice: {
@@ -69,6 +72,10 @@ export const MENTOR_LINES: Record<string, MentorLine> = {
   'tip-trial-purpose': {
     id: 'tip-trial-purpose',
     text: '试验田不产经费，是拿来比品系、做品系间杂交的；想挑变异单株、扩繁留种，就去实验室的「小田地」。普通农田是生产用的，成片算，不能拿来育种。',
+  },
+  'tip-germplasm': {
+    id: 'tip-germplasm',
+    text: '种子库里有间种质资源库——地表没了的山羊草、野生一粒、节节麦、野生稻，冷藏柜里还留着几份。攒够知识和经费就把它们请出来。',
   },
   'tip-breed-once': {
     id: 'tip-breed-once',
@@ -138,6 +145,7 @@ export const MENTOR_TIP_IDS: string[] = [
   'tip-anther',
   'tip-colchicine',
   'tip-trial-purpose',
+  'tip-germplasm',
   'tip-breed-once',
   'tip-diversity',
   'tip-cross-embryo',

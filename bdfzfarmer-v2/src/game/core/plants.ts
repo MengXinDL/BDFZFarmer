@@ -326,12 +326,48 @@ export function harvestSeedYield(plant: Pick<PlantState, 'phenotype'>, gameDaySe
   return Math.max(0, Math.round(raw))
 }
 
-/** 每粒种子的售卖价（按物种基础产量与纯度折算；越纯越贵） */
-export const SEED_SELL_YIELD_FACTOR = 80
-export function seedSellPrice(lot: Pick<SeedLot, 'speciesId' | 'purity'>): number {
+/** 每粒种子的售卖价基数（按物种产量尺度折算） */
+export const SEED_SELL_YIELD_FACTOR = 100
+
+export type SeedPriceInput = Pick<SeedLot, 'speciesId' | 'purity' | 'genotype'> &
+  Partial<Pick<SeedLot, 'cytoplasm' | 'transgenes' | 'fertilityProb'>>
+
+export interface SeedPotency {
+  /** 相对物种基线的产能倍数（标准环境、中性个体；含优良等位与杂种优势） */
+  multiplier: number
+  /** 杂种优势（%） */
+  heterosisPct: number
+}
+
+/** 批次种子的产能潜力：在物种最适温湿、无病虫害、中性个体下能打出多少粮 */
+export function seedPotency(lot: SeedPriceInput): SeedPotency {
   const sp = getSpecies(lot.speciesId)
-  const purityMul = 0.6 + (Math.min(100, Math.max(0, lot.purity)) / 100) * 0.8
-  return Math.max(1, Math.round(sp.base.yield * SEED_SELL_YIELD_FACTOR * purityMul))
+  const ph = calcPhenotype(
+    sp,
+    lot.genotype,
+    neutralIndividual(),
+    { temp: sp.temp.mid, moist: sp.moist.mid },
+    {
+      cytoplasm: lot.cytoplasm,
+      transgenes: lot.transgenes,
+      fertilityProb: lot.fertilityProb,
+      purity: lot.purity,
+    },
+  )
+  return { multiplier: ph.yieldPerSec / sp.base.yield, heterosisPct: ph.heterosisPct }
+}
+
+/**
+ * 每粒种子的售卖价：按「种出来能打多少粮」定价——
+ * 以基因型产能潜力（优良等位、杂种优势）为主，纯度只是小幅的种子整齐度加成（0.9~1.1）。
+ * 刚配出的强优势 F1 可以卖得不比纯系便宜，不再唯纯度论。
+ */
+export function seedSellPrice(lot: SeedPriceInput): number {
+  const sp = getSpecies(lot.speciesId)
+  const potency = seedPotency(lot)
+  const purityPct = Math.min(100, Math.max(0, lot.purity))
+  const uniformity = 0.9 + 0.2 * (purityPct / 100)
+  return Math.max(1, Math.round(sp.base.yield * SEED_SELL_YIELD_FACTOR * potency.multiplier * uniformity))
 }
 
 export interface SellSeedsResult {

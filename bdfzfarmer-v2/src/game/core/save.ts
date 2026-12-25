@@ -148,6 +148,7 @@ export function parseSave(raw: string): GameState | null {
       ...base,
       ...data,
       lots,
+      germplasm: Array.isArray(data.germplasm) ? data.germplasm : base.germplasm,
       plants: data.plants ?? base.plants,
       outbreak: { ...base.outbreak, ...(data.outbreak ?? {}) },
       fields: data.fields ?? base.fields,

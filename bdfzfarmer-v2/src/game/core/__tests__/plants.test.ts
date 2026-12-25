@@ -26,6 +26,7 @@ import {
   plantsPerUnitOf,
   remainingGrowthDays,
   removePlantFromField,
+  seedPotency,
   seedSellPrice,
   sellLotSeeds,
   setFieldAutoSow,
@@ -39,6 +40,7 @@ import {
   labUpgradeCost,
 } from '@/game/core/lab'
 import { makeGenotype } from '@/game/core/genetics'
+import { calcPurity } from '@/game/core/purity'
 import { fastForwardCost } from '@/game/core/time'
 
 function fresh(seeds = 3) {
@@ -551,5 +553,42 @@ describe('普通农田株位、当量与病虫害扩散（v0.20：16 单元/亩�
     expect(fieldPlantIds(f)).toHaveLength(8)
     expect(fieldLodgingRisk(f)).toBe(0)
     expect(Object.values(s.plants).every((p) => !p.phenotype.lodged)).toBe(true)
+  })
+})
+
+describe('种子定价（按产能潜力，不唯纯度）', () => {
+  it('带杂种优势的 F1 比纯野生种更贵；改良纯系也更贵；纯度只是小幅加成', () => {
+    const s = fresh(10)
+    const wild = s.lots['lot-0']!
+    const wildPrice = seedSellPrice(wild)
+    expect(seedPotency(wild).multiplier).toBeCloseTo(1, 8)
+    expect(seedPotency(wild).heterosisPct).toBe(0)
+
+    // 只在一个位点杂合（大粒 d/w）：纯度下降，但有杂种优势 + 剂量效应
+    const f1Geno = makeGenotype(['A'], { GL: [1, 0] })
+    const f1Purity = calcPurity(f1Geno)
+    expect(f1Purity).toBeLessThan(wild.purity)
+    const f1 = { ...wild, id: 'lot-f1', genotype: f1Geno, purity: f1Purity, origin: 'cross' as const, count: 2 }
+    s.lots['lot-f1'] = f1
+    const pot = seedPotency(f1)
+    expect(pot.heterosisPct).toBeGreaterThan(0)
+    expect(pot.multiplier).toBeGreaterThan(1)
+    expect(seedSellPrice(f1)).toBeGreaterThan(wildPrice)
+
+    // 改良纯系（大粒纯合）产能更高也卖得更贵
+    const improved = {
+      ...wild,
+      id: 'lot-imp',
+      genotype: makeGenotype(['A'], { GL: [1, 1] }),
+      purity: 100,
+      count: 2,
+    }
+    s.lots['lot-imp'] = improved
+    expect(seedPotency(improved).multiplier).toBeCloseTo(1.4, 6)
+    expect(seedSellPrice(improved)).toBeGreaterThan(wildPrice)
+
+    // 同样基因型下，纯度略高只带来很小的加价（不会翻倍）
+    const pureF1 = { ...f1, purity: 100 }
+    expect(seedSellPrice(pureF1) / seedSellPrice(f1)).toBeLessThan(1.25)
   })
 })

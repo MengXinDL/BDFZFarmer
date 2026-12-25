@@ -86,6 +86,8 @@ export interface GameState {
   economyVersion?: number
   /** 品系/种子批次库（M2 起种子是真正的 SeedLot） */
   lots: Record<string, SeedLot>
+  /** 种质资源库已引进的野生物种 id（每个物种只引进一次） */
+  germplasm: string[]
   /** 田间植株（按 plantId） */
   plants: Record<string, PlantState>
   /** 当前病虫害事件 */
@@ -153,6 +155,7 @@ export function createInitialState(worldSeed = 2026): GameState {
     knowledge: 0,
     starterSeeds: 16,
     lots: { [STARTER_LOT_ID]: starterLot },
+    germplasm: [],
     plants: {},
     outbreak: emptyOutbreak(),
     fields: { [cellKey(0, 0)]: makeField(worldSeed, 0, 0, 0) },

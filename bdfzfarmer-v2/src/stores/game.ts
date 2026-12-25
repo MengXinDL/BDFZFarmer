@@ -35,6 +35,7 @@ import {
   type PlantResult,
 } from '@/game/core/plants'
 import { getSpecies } from '@/game/config/species'
+import { introduceGermplasm as introduceGermplasmCore } from '@/game/core/germplasm'
 import { SCENE_TIME_SCALE, offlineEffectiveSeconds } from '@/game/core/time'
 import {
   buildLab as buildLabCore,
@@ -547,6 +548,16 @@ export const useGameStore = defineStore('game', {
         const lot = this.lots[lotId]
         const sp = lot ? getSpecies(lot.speciesId) : undefined
         useUiStore().toast(`卖出 ${res.seeds} 粒${sp?.name ?? ''}种子，+¥${fmtAmount(res.money ?? 0)}`, 'success')
+        this.persist()
+      }
+      return res
+    },
+
+    introduceSpecies(speciesId: string): { ok: boolean; reason?: string; lotId?: string; seeds?: number } {
+      const res = introduceGermplasmCore(this.$state as GameState, speciesId)
+      if (res.ok) {
+        const sp = getSpecies(speciesId)
+        useUiStore().toast(`已引进${sp.name}野生种质：${res.seeds} 粒种子入主种子库`, 'success')
         this.persist()
       }
       return res
