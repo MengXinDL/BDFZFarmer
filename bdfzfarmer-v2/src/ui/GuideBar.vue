@@ -40,8 +40,6 @@ function askSkip() {
         <button class="skip-btn" type="button" @click="askSkip">跳过引导</button>
       </div>
 
-      <p class="guide-text">{{ step.text }}</p>
-
       <div class="guide-rewards">
         <span class="reward-label">完成奖励</span>
         <span v-if="step.reward.money" class="reward reward-money">
@@ -149,18 +147,12 @@ function askSkip() {
   transform: translateY(2px);
   box-shadow: 0 1px 0 #bd8f58;
 }
-.guide-text {
-  margin: 7px 0 9px;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.6;
-  color: var(--ink);
-}
 .guide-rewards {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 5px;
+  margin-top: 9px;
 }
 .reward-label {
   font-size: 10px;
@@ -218,10 +210,8 @@ function askSkip() {
     padding: 0 10px;
     font-size: 11px;
   }
-  .guide-text {
-    margin: 5px 0 7px;
-    font-size: 12px;
-    line-height: 1.55;
+  .guide-rewards {
+    margin-top: 7px;
   }
   .reward-label {
     font-size: 9.5px;
@@ -259,11 +249,6 @@ function askSkip() {
     padding: 0 9px;
     font-size: 11px;
   }
-  .guide-text {
-    margin: 1px 0 0;
-    font-size: 12px;
-    line-height: 1.45;
-  }
   .guide-rewards {
     display: none;
   }
@@ -276,9 +261,6 @@ function askSkip() {
   }
   .guide-rewards {
     display: none;
-  }
-  .guide-text {
-    margin: 4px 0 0;
   }
   .step-title {
     font-size: 13px;

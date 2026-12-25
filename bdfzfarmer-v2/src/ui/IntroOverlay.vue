@@ -30,10 +30,7 @@ function submit() {
         </div>
       </div>
 
-      <p class="lead">
-        “来了？坐稳。地表生态早毁了，咱们全站搬到了天上——脚下这块浮岛就是全部家当。
-        逃上来时就带了一点点野生种子，往后杂交选育的大任务，就交给你了。”
-      </p>
+      <p class="lead">“来了？先报个名，剩下的让博导跟你交代。”</p>
 
       <label class="name-row">
         <span class="name-label">怎么称呼你</span>
