@@ -18,7 +18,7 @@ function submit() {
 <template>
   <div class="intro-mask">
     <div class="intro-card farm-panel">
-      <div class="badge"><AppIcon name="star" :size="15" /> 浮空育种站 · 新人报到</div>
+      <div class="badge"><AppIcon name="star" :size="15" /> 浮空育种站</div>
 
       <div class="mentor-row">
         <div class="avatar-ring">
@@ -30,19 +30,17 @@ function submit() {
         </div>
       </div>
 
-      <p class="lead">“来了？先报个名，剩下的让博导跟你交代。”</p>
+      <p class="lead">“就等你一个了，进来吧。”</p>
 
       <label class="name-row">
-        <span class="name-label">怎么称呼你</span>
+        <span class="name-label">我喊你什么</span>
         <input v-model="name" maxlength="12" placeholder="小研究员" @keyup.enter="submit" />
       </label>
 
       <button type="button" class="farm-btn enter-btn" @click="submit">
-        入站报到
+        进岛
         <AppIcon name="arrow" :size="19" />
       </button>
-
-      <div class="foot">接下来由博导带你熟悉操作 · 引导可随时跳过并照发奖励</div>
     </div>
   </div>
 </template>
@@ -185,14 +183,6 @@ function submit() {
   font-size: 16px;
   letter-spacing: 1px;
 }
-.foot {
-  margin-top: 10px;
-  text-align: center;
-  font-size: 10.5px;
-  font-weight: 600;
-  line-height: 1.5;
-  color: var(--ink-faint);
-}
 
 @media (max-width: 860px), (max-height: 500px) {
   .intro-card {
@@ -236,10 +226,6 @@ function submit() {
   }
   .enter-btn {
     min-height: 48px;
-  }
-  .foot {
-    margin-top: 8px;
-    font-size: 10px;
   }
 }
 </style>
