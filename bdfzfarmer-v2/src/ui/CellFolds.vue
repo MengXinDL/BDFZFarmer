@@ -1,0 +1,1081 @@
+<script setup lang="ts">
+/**
+ * 地块详情可折叠区：选中任意地块/虚影时，在操作条下方列出这块地及上面所有对象的完整数据。
+ * 每个区块都可点击标题折叠/展开；引导期由 ActionBar 控制不渲染（保持引导简洁）。
+ */
+import { computed, onBeforeUnmount, reactive, ref } from 'vue'
+import { useGameStore } from '@/stores/game'
+import { useUiStore } from '@/stores/ui'
+import { cellInfo, cellKey, neighbors4 } from '@/game/core/state'
+import { getSpecies } from '@/game/config/species'
+import { purityLabel, purityTone, stageLabel } from '@/game/config/labels'
+import {
+  FIELD_SLOTS,
+  fieldDiversityFactor,
+  fieldLodgingRisk,
+  fieldPlantIds,
+  fieldPopulation,
+  fieldPressureAt,
+  fieldSlotIds,
+  fieldSowingLabel,
+  harvestGrainValue,
+  harvestSeedYield,
+  plantsPerUnitOf,
+  remainingGrowthDays,
+} from '@/game/core/plants'
+import { cropIconOf } from '@/game/config/cropIcons'
+import { fmtAmount, fmtRate } from '@/game/config/format'
+import type { PlantState } from '@/game/core/types'
+import { trialUpgradeCost } from '@/game/core/breed'
+import {
+  KIND_SHORT,
+  LAB_LEVEL_CAP,
+  RECIPES,
+  STAGE_LABEL,
+  labKnowledgePerSec,
+  labShelfCapacity,
+  labUpgradeCost,
+  photoLabel,
+  smallFieldCapacity,
+} from '@/game/core/lab'
+import { LAND_INFOS } from '@/game/config/landInfo'
+import type { ILandInfo } from '@/game/core/landTypes'
+import AppIcon from './AppIcon.vue'
+
+const game = useGameStore()
+const ui = useUiStore()
+
+type FoldKey = 'cell' | 'crop' | 'trial' | 'lab' | 'ghost'
+// 桌面端默认展开；手机/矮屏默认折叠成标题行，避免一选中就盖住浮岛
+const mq =
+  typeof window !== 'undefined'
+    ? window.matchMedia('(max-width: 860px), (max-height: 500px)')
+    : null
+const compact = mq?.matches ?? false
+// 桌面：Teleport 到 body，避免被操作条的 transform 劫持 fixed 定位（右侧悬浮面板）；
+// 窄屏/矮屏：不 teleport，作为操作条内的一排折叠标题行
+const narrow = ref(compact)
+function onMq(e: MediaQueryListEvent) {
+  narrow.value = e.matches
+}
+mq?.addEventListener('change', onMq)
+onBeforeUnmount(() => mq?.removeEventListener('change', onMq))
+const folds = reactive<Record<FoldKey, boolean>>({
+  cell: !compact,
+  crop: !compact,
+  trial: !compact,
+  lab: !compact,
+  ghost: !compact,
+})
+function toggle(k: FoldKey) {
+  folds[k] = !folds[k]
+}
+
+const sel = computed(() => ui.selected)
+// 其它面板（任务/设置/确认/单株卡/选种器/育种台/试验田）打开时隐藏，避免遮挡
+const blocked = computed(
+  () =>
+    ui.introOpen ||
+    ui.taskOpen ||
+    ui.settingsOpen ||
+    ui.seedLibraryOpen ||
+    !!ui.confirm ||
+    !!ui.plantCardId ||
+    !!ui.seedPicker ||
+    !!ui.breedPlantId ||
+    ui.breedHub ||
+    !!ui.trialPanel ||
+    !!ui.trialScene ||
+    !!ui.labScene
+)
+const field = computed(() => (sel.value ? game.fields[cellKey(sel.value.x, sel.value.y)] : undefined))
+const info = computed(() => (sel.value ? cellInfo(game, sel.value.x, sel.value.y) : null))
+const isGhost = computed(() => {
+  const s = sel.value
+  if (!s || field.value) return false
+  return game.frontierSet.has(cellKey(s.x, s.y))
+})
+
+const plants = computed<PlantState[]>(() => {
+  const f = field.value
+  if (!f || f.use !== 'crop') return []
+  return fieldPlantIds(f)
+    .map((id) => game.plants[id])
+    .filter((p): p is PlantState => !!p)
+})
+// 首株（详细数据默认展示它；其它株在列表里点开单株卡）
+const plant = computed(() => plants.value[0])
+const species = computed(() => (plant.value ? getSpecies(plant.value.speciesId) : undefined))
+const ph = computed(() => plant.value?.phenotype)
+const cropCount = computed(() => plants.value.length)
+const cropSpeciesCount = computed(() => new Set(plants.value.map((p) => p.speciesId)).size)
+const cropTitle = computed(() => {
+  const sp = species.value
+  if (!sp) return ''
+  return cropSpeciesCount.value > 1 ? `${sp.name} 等 ${cropSpeciesCount.value} 品系` : sp.name
+})
+const cropEq = computed(() => (field.value ? fieldPopulation(game, field.value) : 0))
+const cropUnit = computed(() => (plant.value ? plantsPerUnitOf(plant.value.speciesId) : 1000))
+// v0.20：当前播种方式（稀植/常规/密植 + 单作/间行混种）、倒伏风险与单元示意
+const guided = computed(() => game.tutorial.mode === 'guided')
+const sowingLabel = computed(() => fieldSowingLabel(game, field.value))
+const lodgingRiskPct = computed(() => Math.round(fieldLodgingRisk(field.value) * 100))
+const sowPips = computed(() =>
+  fieldSlotIds(field.value).map((id) => {
+    const p = id ? game.plants[id] : undefined
+    return { filled: !!p, color: p ? cropIconOf(p.speciesId).color : '' }
+  }),
+)
+function openSeedPickerMore() {
+  const f = field.value
+  if (f) ui.openSeedPicker(f.x, f.y)
+}
+function thinOne() {
+  const f = field.value
+  if (!f) return
+  const res = game.thinField(f.x, f.y)
+  if (!res.ok && res.reason) ui.toast(res.reason, 'warn')
+}
+const cropMature = computed(() => plants.value.filter((p) => p.stage === 'mature').length)
+// 成熟一次性收割：卖粮 = 一季产粮 × (1 - 留种率)；留种 = 一季种子 × 留种率（默认自动播回本格）
+const retentionPct = computed(() => Math.round((field.value?.seedRetention ?? 0) * 100))
+const autoSowOn = computed(() => field.value?.autoSow !== false)
+const cropHarvestMoney = computed(() =>
+  plants.value.reduce(
+    (acc, p) => acc + harvestGrainValue(p, game.gameDaySeconds) * (1 - retentionPct.value / 100),
+    0,
+  ),
+)
+const cropRetainSeeds = computed(() => {
+  if (retentionPct.value <= 0) return 0
+  return plants.value.reduce((acc, p) => {
+    const total = harvestSeedYield(p, game.gameDaySeconds)
+    if (total <= 0) return acc
+    return acc + Math.min(total, Math.max(1, Math.round((total * retentionPct.value) / 100)))
+  }, 0)
+})
+function onRetentionInput(e: Event) {
+  const f = field.value
+  if (!f) return
+  const v = Number((e.target as HTMLInputElement).value)
+  if (!Number.isFinite(v)) return
+  game.setFieldRetention(f.x, f.y, v / 100)
+}
+function onAutoSowChange(e: Event) {
+  const f = field.value
+  if (!f) return
+  game.setFieldAutoSow(f.x, f.y, (e.target as HTMLInputElement).checked)
+}
+const diversityFactor = computed(() => (field.value ? fieldDiversityFactor(game, field.value) : 1))
+// 本格实际病虫害压力（爆发扩散 × 疏密 × 间行多样性）
+const pestPressurePct = computed(() => {
+  const f = field.value
+  return f ? Math.round(fieldPressureAt(game, f, 'pest') * 100) : 0
+})
+const diseasePressurePct = computed(() => {
+  const f = field.value
+  return f ? Math.round(fieldPressureAt(game, f, 'disease') * 100) : 0
+})
+function stageOf(p: PlantState): string {
+  if (p.stage === 'mature') return '成熟'
+  if (p.stage === 'seedling') return '苗期'
+  if (p.stage === 'growing') return '生长期'
+  return '枯死'
+}
+function spOf(p: PlantState) {
+  return getSpecies(p.speciesId)
+}
+function openPlant(p: PlantState) {
+  ui.openPlantCard(p.id)
+}
+const remainText = computed(() => {
+  const p = plant.value
+  if (!p) return ''
+  if (p.stage === 'mature') return `已成熟 · 种子累积 ${p.seedAccum.toFixed(2)} 粒`
+  const d = remainingGrowthDays(p)
+  return Number.isFinite(d) ? `剩余约 ${d.toFixed(1)} 游戏日成熟` : '环境不适，停止生长'
+})
+const cropTags = computed(() => (ph.value?.labels ?? []).filter((x) => x !== '落粒' && x !== '不落粒'))
+
+const trial = computed(() => field.value?.trial)
+const trialPlanted = computed(() => trial.value?.plots.filter((p) => p.plantIds.length > 0).length ?? 0)
+const trialUpCost = computed(() => (trial.value ? trialUpgradeCost(trial.value.level) : 0))
+const plotSummary = computed(() => {
+  const t = trial.value
+  if (!t) return []
+  const letters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P']
+  const cols = t.plots.length <= 4 ? 2 : 4
+  return t.plots.map((p, i) => {
+    const lot = p.lotId ? game.lots[p.lotId] : undefined
+    const firstPid = p.plantIds[0]
+    const sp = lot
+      ? getSpecies(lot.speciesId)
+      : firstPid && game.plants[firstPid]
+        ? getSpecies(game.plants[firstPid]!.speciesId)
+        : undefined
+    const label = `${letters[i % cols] ?? '?'}${Math.floor(i / cols) + 1}`
+    const mature = p.plantIds.filter((id) => game.plants[id]?.stage === 'mature').length
+    return {
+      index: p.index,
+      label,
+      name: sp?.name ?? '',
+      count: p.plantIds.length,
+      mature,
+      purity: lot?.purity ?? game.plants[firstPid ?? '']?.purity,
+    }
+  })
+})
+
+// ---------- 实验室（M4） ----------
+const lab = computed(() => (field.value?.use === 'lab' ? field.value.lab : undefined))
+const labCap = computed(() => (lab.value ? labShelfCapacity(lab.value.level) : 0))
+const labKnowledgeRate = computed(() => (lab.value ? labKnowledgePerSec(lab.value.level) : 0))
+const labSmallCap = computed(() => (lab.value ? smallFieldCapacity(lab.value.level) : 0))
+const labSmallUsed = computed(() => (lab.value?.smallField?.beds ?? []).filter(Boolean).length)
+const labUpCost = computed(() => (lab.value ? labUpgradeCost(lab.value.level) : 0))
+const labShelfSummary = computed(() =>
+  (lab.value?.shelves ?? []).map((c) => ({
+    id: c.id,
+    kind: KIND_SHORT[c.kind],
+    stage: STAGE_LABEL[c.stage],
+    day: Math.floor(c.day * 10) / 10,
+    recipe: RECIPES[c.medium.recipe].short,
+    ploidy: c.ploidy,
+    done: c.stage === 'plantlet',
+    bad: c.stage === 'dead' || c.stage === 'contaminated',
+  })),
+)
+const adjacentLabCount = computed(() => {
+  const f = field.value
+  if (!f) return 0
+  return neighbors4(f.x, f.y).filter((n) => game.fields[cellKey(n.x, n.y)]?.use === 'lab').length
+})
+
+const useLabel = computed(() => {
+  const f = field.value
+  if (!f) return '待购'
+  if (f.use === 'trial') return '试验田'
+  if (f.use === 'lab') return '实验室'
+  if (f.use === 'crop' || plant.value) return '作物'
+  return '空地'
+})
+
+function colorHex(landType: number): string {
+  return ((LAND_INFOS as Record<number, ILandInfo>)[landType]?.color ?? 0xffffff)
+    .toString(16)
+    .padStart(6, '0')
+}
+function landName(landType: number): string {
+  return (LAND_INFOS as Record<number, ILandInfo>)[landType]?.name ?? '未知地形'
+}
+function landDesc(landType: number): string {
+  return (LAND_INFOS as Record<number, ILandInfo>)[landType]?.description ?? ''
+}
+function fmtDays(sec: number): string {
+  const d = sec / game.gameDaySeconds
+  return d < 1 ? `${(d * 24).toFixed(1)} 游戏时` : `${d.toFixed(1)} 游戏日`
+}
+</script>
+
+<template>
+  <Teleport to="body" :disabled="narrow">
+  <div v-if="sel && info && !blocked" class="fold-zone farm-panel" aria-label="地块详情">
+    <!-- 地块本体 -->
+    <section class="fold" :class="{ open: folds.cell }">
+      <button
+        class="fold-head"
+        type="button"
+        :aria-expanded="folds.cell"
+        aria-controls="fold-cell"
+        @click="toggle('cell')"
+      >
+        <span class="fold-ico"><AppIcon name="star" :size="14" /></span>
+        <span class="fold-t">地块</span>
+        <span class="fold-s">
+          ({{ sel.x }}, {{ sel.y }}) · {{ landName(info.landType) }} · {{ useLabel }}
+        </span>
+        <span class="fold-arrow" :class="{ closed: !folds.cell }">▾</span>
+      </button>
+      <div v-if="folds.cell" id="fold-cell" class="fold-body">
+        <div class="kvs">
+          <div><em>坐标</em><b>({{ sel.x }}, {{ sel.y }})</b></div>
+          <div>
+            <em>状态</em>
+            <b>
+              {{ isGhost ? '待购浮岛' : `已购 · ${useLabel}` }}
+            </b>
+          </div>
+          <div>
+            <em>地形</em>
+            <b>
+              <i class="swatch" :style="{ background: '#' + colorHex(info.landType) }"></i>
+              {{ landName(info.landType) }}
+            </b>
+          </div>
+          <div><em>温度</em><b>{{ info.temp.toFixed(2) }}</b></div>
+          <div><em>湿度</em><b>{{ info.moist.toFixed(2) }}</b></div>
+          <div><em>地价系数</em><b>×{{ info.landFactor.toFixed(2) }}</b></div>
+          <div>
+            <em>{{ isGhost ? '购买价' : '当前市价' }}</em>
+            <b>¥{{ fmtAmount(info.price) }}</b>
+          </div>
+          <div v-if="isGhost"><em>最近站点</em><b>{{ info.center.name }}</b></div>
+          <div v-else><em>购地时长</em><b>{{ field?.unlockedAt ? fmtDays((Date.now() - field.unlockedAt) / 1000) : '初始岛' }}</b></div>
+        </div>
+        <p class="fold-desc">{{ landDesc(info.landType) }}</p>
+      </div>
+    </section>
+
+    <!-- 作物（4×4 共 16 个播种单元：一格=一亩，可疏可密 / 间行混种 / 调密度） -->
+    <section v-if="plants.length && species && ph" class="fold" :class="{ open: folds.crop }">
+      <button
+        class="fold-head"
+        type="button"
+        :aria-expanded="folds.crop"
+        aria-controls="fold-crop"
+        @click="toggle('crop')"
+      >
+        <span class="fold-ico"><AppIcon name="sprout" :size="14" /></span>
+        <span class="fold-t">作物</span>
+        <span class="fold-s">
+          {{ cropTitle }} · {{ cropCount }}/{{ FIELD_SLOTS }} 单元 · 熟 {{ cropMature }}/{{ cropCount }} ·
+          当量约 {{ cropEq }} 株
+        </span>
+        <span class="fold-arrow" :class="{ closed: !folds.crop }">▾</span>
+      </button>
+      <div v-if="folds.crop" id="fold-crop" class="fold-body">
+        <!-- v0.20：当前播种方式 + 每亩播种量调整 + 倒伏 -->
+        <div class="sow-box" role="group" aria-label="播种方式">
+          <div class="sow-top">
+            <b class="sow-title">当前播种方式</b>
+            <span class="sow-label">{{ sowingLabel }}</span>
+            <span class="sow-risk" :class="{ high: lodgingRiskPct > 0 }">
+              倒伏风险 {{ lodgingRiskPct }}%
+            </span>
+          </div>
+          <div class="sow-pips" :aria-label="`16 个播种单元，已种 ${cropCount} 个`">
+            <i
+              v-for="(pip, i) in sowPips"
+              :key="i"
+              class="sow-pip"
+              :class="{ filled: pip.filled }"
+              :style="pip.filled ? { background: pip.color } : undefined"
+            />
+            <span class="sow-count">{{ cropCount }}/{{ FIELD_SLOTS }} 单元</span>
+          </div>
+          <div class="sow-actions">
+            <button
+              class="sow-btn"
+              type="button"
+              :disabled="guided || cropCount >= FIELD_SLOTS"
+              :title="cropCount >= FIELD_SLOTS ? '本格 16 单元已满' : '打开选种器，按每亩播种量补种'"
+              @click="openSeedPickerMore"
+            >
+              ＋ 补种
+            </button>
+            <button
+              class="sow-btn sow-btn--thin"
+              type="button"
+              :disabled="guided || cropCount <= 0"
+              title="间苗：拔掉最后播的 1 个单元（稀一点，少招虫、少倒伏）"
+              @click="thinOne"
+            >
+              － 间苗（去 1 单元）
+            </button>
+            <span class="sow-hint">每单元约 {{ cropUnit }} 株</span>
+          </div>
+          <div class="retention-row">
+            <span class="retention-label">留种率</span>
+            <input
+              class="retention-range"
+              type="range"
+              min="0"
+              max="100"
+              step="5"
+              aria-label="普通农田留种率"
+              :value="retentionPct"
+              @input="onRetentionInput"
+            />
+            <b class="retention-val">{{ retentionPct }}%</b>
+            <span class="retention-note">
+              {{ retentionPct > 0 ? `熟了留 ${retentionPct}% 当种 · 其余 ${100 - retentionPct}% 卖钱` : '全卖了，不留种（熟了一割，地就空了）' }}
+            </span>
+            <label class="autosow-toggle">
+              <input type="checkbox" :checked="autoSowOn" @change="onAutoSowChange" />
+              <span>留种后自动回播本格</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="kvs">
+          <div><em>播种单元</em><b>{{ cropCount }}/{{ FIELD_SLOTS }}（空 {{ FIELD_SLOTS - cropCount }} 单元）</b></div>
+          <div><em>群体当量</em><b>约 {{ cropEq }} 株（每单元当量 {{ cropUnit }} 株）</b></div>
+          <div><em>预计卖粮</em><b>¥{{ fmtAmount(cropHarvestMoney) }}/季（熟了才收）</b></div>
+          <div>
+            <em>留种率</em>
+            <b>{{ retentionPct }}%{{ retentionPct > 0 ? ` · 一季约 ${cropRetainSeeds} 粒` : '（全卖粮）' }}</b>
+          </div>
+          <div><em>留种去向</em><b>{{ autoSowOn ? '默认回播本格' : '不回播（进种子库）' }}</b></div>
+          <div><em>倒伏风险</em><b>{{ lodgingRiskPct }}%</b></div>
+          <div><em>间行混种</em><b>{{ diversityFactor < 1 ? '病虫压力已降低' : '单一品系' }}</b></div>
+          <div><em>本格虫害压力</em><b>{{ pestPressurePct }}%</b></div>
+          <div><em>本格病害压力</em><b>{{ diseasePressurePct }}%</b></div>
+        </div>
+
+        <div class="fold-sub">
+          <h5>各单元（{{ cropCount }} 单元 · 点开查看）</h5>
+          <div class="cell-plants">
+            <button
+              v-for="p in plants"
+              :key="p.id"
+              class="cell-plant"
+              type="button"
+              @click="openPlant(p)"
+            >
+              <span class="cp-id">#{{ p.id }}</span>
+              <span class="cp-name">{{ spOf(p).name }}</span>
+              <span class="cp-meta">
+                {{ stageOf(p) }} {{ Math.floor(p.growth * 100) }}% · 纯度 {{ p.purity }}% · 一季 ¥{{
+                  fmtAmount(harvestGrainValue(p, game.gameDaySeconds))
+                }}
+              </span>
+              <span class="cp-arrow">›</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="fold-sub">
+          <h5>首单元详情 #{{ plant.id }}（{{ species.name }}）</h5>
+          <div class="kvs">
+            <div><em>品种</em><b>{{ species.name }} · #{{ plant.id }} · 单元位 {{ (plant.slotInField ?? 0) + 1 }}</b></div>
+            <div>
+              <em>纯度</em>
+              <b><span class="purity" :class="purityTone(plant.purity)">{{ ph.purity }}% · {{ purityLabel(ph.purity) }}</span></b>
+            </div>
+            <div><em>阶段</em><b>{{ plant ? stageLabel(plant.stage) : '' }} {{ Math.floor(plant.growth * 100) }}%</b></div>
+            <div><em>熟期</em><b>{{ ph.growthDays.toFixed(1) }} 游戏日</b></div>
+            <div><em>株高</em><b>{{ ph.height.toFixed(1) }} cm</b></div>
+            <div><em>一季产粮</em><b>¥{{ fmtAmount(harvestGrainValue(plant, game.gameDaySeconds)) }}（熟了卖）</b></div>
+            <div><em>一季种子</em><b>约 {{ harvestSeedYield(plant, game.gameDaySeconds) }} 粒</b></div>
+            <div><em>环境系数</em><b>×{{ ph.envFactor.combined.toFixed(2) }}</b></div>
+            <div>
+              <em>倒伏风险</em>
+              <b>{{ Math.round(ph.lodgingRisk * 100) }}%{{ ph.lodged ? ' · 已倒伏（产出/产种已折减）' : '' }}</b>
+            </div>
+            <div>
+              <em>收割</em>
+              <b>{{ game.settings.autoHarvest ? '熟了自动收' : '熟了点「收割」手动收' }} · {{ autoSowOn ? '留种自动回播' : '不回播' }}</b>
+            </div>
+            <div><em>生产群体</em><b>算平均，不能当亲本</b></div>
+            <div><em>杂种优势</em><b>+{{ (ph.heterosisPct ?? 0).toFixed(0) }}%</b></div>
+            <div><em>进程</em><b>{{ remainText }}</b></div>
+          </div>
+        </div>
+
+        <div class="fold-sub">
+          <h5>外观 / 性状</h5>
+          <div class="chips">
+            <span class="chip chip-color">
+              <i class="dot" :style="{ background: ph.appearance.grainColorHex }"></i>
+              {{ ph.grainColor === 'white' ? '白粒' : ph.grainColor === 'red' ? '红粒' : '黑粒' }}
+            </span>
+            <span v-for="l in cropTags" :key="l" class="chip">{{ l }}</span>
+            <span class="chip">{{ ph.shatter ? '落粒' : '不落粒' }}</span>
+          </div>
+        </div>
+
+        <div class="fold-sub">
+          <h5>抗性与当前受害</h5>
+          <div class="kvs kvs--tight">
+            <div><em>抗虫</em><b>{{ Math.round(ph.pestResistance * 100) }}%</b></div>
+            <div><em>虫害损伤</em><b>{{ Math.round(ph.pestDamage * 100) }}%</b></div>
+            <div><em>抗病</em><b>{{ Math.round(ph.diseaseResistance * 100) }}%</b></div>
+            <div><em>病害损伤</em><b>{{ Math.round(ph.diseaseDamage * 100) }}%</b></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 实验室（M4） -->
+    <section v-if="field?.use === 'lab' && lab" class="fold" :class="{ open: folds.lab }">
+      <button
+        class="fold-head"
+        type="button"
+        :aria-expanded="folds.lab"
+        aria-controls="fold-lab"
+        @click="toggle('lab')"
+      >
+        <span class="fold-ico"><AppIcon name="flask" :size="14" /></span>
+        <span class="fold-t">实验室</span>
+        <span class="fold-s">Lv{{ lab.level }} · 培养架 {{ lab.shelves.length }}/{{ labCap }}</span>
+        <span class="fold-arrow" :class="{ closed: !folds.lab }">▾</span>
+      </button>
+      <div v-if="folds.lab" id="fold-lab" class="fold-body">
+        <div class="kvs">
+          <div><em>等级</em><b>Lv{{ lab.level }}</b></div>
+          <div><em>设备</em><b>{{ lab.level >= 2 ? '配液台 / 超净台 / 培养架 / 小田地 / 加倍槽' : '配液台 / 超净台 / 培养架 / 小田地' }}</b></div>
+          <div><em>知识产出</em><b>+{{ fmtRate(labKnowledgeRate) }}/秒</b></div>
+          <div><em>培养架皿位</em><b>{{ lab.shelves.length }}/{{ labCap }}</b></div>
+          <div><em>小田地</em><b>{{ labSmallUsed }}/{{ labSmallCap }} 床</b></div>
+          <div><em>当前培养基</em><b>{{ RECIPES[lab.recipe].name }}（¥{{ RECIPES[lab.recipe].cost }}/皿）</b></div>
+          <div><em>培养温度 / 光照</em><b>{{ lab.settings.temp.toFixed(1) }}℃ · {{ photoLabel(lab.settings.photoperiod) }}</b></div>
+          <div>
+            <em>{{ lab.level >= LAB_LEVEL_CAP ? '升级' : '升级费用' }}</em>
+            <b>{{ lab.level >= LAB_LEVEL_CAP ? '更高等级设备尚未开放' : '¥' + fmtAmount(labUpCost) + ' → 加倍槽 + 12 皿位' }}</b>
+          </div>
+        </div>
+        <div v-if="labShelfSummary.length" class="fold-sub">
+          <h5>培养架皿位</h5>
+          <div class="plot-tags">
+            <span
+              v-for="c in labShelfSummary"
+              :key="c.id"
+              class="plot-tag"
+              :class="{ sown: c.done, bad: c.bad }"
+            >
+              <b>#{{ c.id }} {{ c.kind }}</b> {{ c.stage }} · {{ c.recipe }} · {{ c.ploidy }} · {{ c.day }}日
+            </span>
+          </div>
+        </div>
+        <button
+          class="farm-btn farm-btn--green farm-btn--sm lab-enter-btn"
+          type="button"
+          @click="ui.openLabScene(field!.x, field!.y)"
+        >
+          <AppIcon name="flask" :size="16" />
+          <span>进入实验室</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- 试验田 -->
+    <section v-if="field?.use === 'trial' && trial" class="fold" :class="{ open: folds.trial }">
+      <button
+        class="fold-head"
+        type="button"
+        :aria-expanded="folds.trial"
+        aria-controls="fold-trial"
+        @click="toggle('trial')"
+      >
+        <span class="fold-ico"><AppIcon name="sprout" :size="14" /></span>
+        <span class="fold-t">试验田</span>
+        <span class="fold-s">
+          Lv{{ trial.level }} · 小区 {{ trialPlanted }}/{{ trial.plots.length }} 已播
+        </span>
+        <span class="fold-arrow" :class="{ closed: !folds.trial }">▾</span>
+      </button>
+      <div v-if="folds.trial" id="fold-trial" class="fold-body">
+        <div class="kvs">
+          <div><em>等级</em><b>Lv{{ trial.level }}</b></div>
+          <div><em>小区数</em><b>{{ trial.plots.length }} 个</b></div>
+          <div><em>已播小区</em><b>{{ trialPlanted }} 个</b></div>
+          <div><em>升级费用</em><b>¥{{ fmtAmount(trialUpCost) }}（→ {{ trial.plots.length * 2 }} 小区）</b></div>
+          <div><em>产出</em><b>不挣钱，只出数据和留种材料</b></div>
+          <div><em>播种</em><b>每小区 1 个品系、约 1 万株</b></div>
+          <div><em>相邻实验室</em><b>{{ adjacentLabCount }} 座（四邻；取材送往这里）</b></div>
+        </div>
+        <div v-if="plotSummary.length" class="fold-sub">
+          <h5>小区清单</h5>
+          <div class="plot-tags">
+            <span
+              v-for="p in plotSummary"
+              :key="p.index"
+              class="plot-tag"
+              :class="{ sown: p.count > 0 }"
+            >
+              <b>{{ p.label }}</b>
+              <template v-if="p.count > 0">
+                {{ p.name }} · 约 1 万株<template v-if="p.purity !== undefined"> · {{ p.purity }}%</template>
+                <template v-if="p.mature > 0"> · 熟{{ p.mature }}</template>
+              </template>
+              <template v-else>空</template>
+            </span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 待购虚影 -->
+    <section v-if="isGhost" class="fold" :class="{ open: folds.ghost }">
+      <button
+        class="fold-head"
+        type="button"
+        :aria-expanded="folds.ghost"
+        aria-controls="fold-ghost"
+        @click="toggle('ghost')"
+      >
+        <span class="fold-ico"><AppIcon name="coin" :size="14" /></span>
+        <span class="fold-t">待购浮岛</span>
+        <span class="fold-s">¥{{ fmtAmount(info.price) }} · {{ landName(info.landType) }} · {{ info.center.name }}</span>
+        <span class="fold-arrow" :class="{ closed: !folds.ghost }">▾</span>
+      </button>
+      <div v-if="folds.ghost" id="fold-ghost" class="fold-body">
+        <div class="kvs">
+          <div><em>购买价</em><b>¥{{ fmtAmount(info.price) }}</b></div>
+          <div><em>地形</em><b>{{ landName(info.landType) }}</b></div>
+          <div><em>温度</em><b>{{ info.temp.toFixed(2) }}</b></div>
+          <div><em>湿度</em><b>{{ info.moist.toFixed(2) }}</b></div>
+          <div><em>地价系数</em><b>×{{ info.landFactor.toFixed(2) }}</b></div>
+          <div><em>最近站点</em><b>{{ info.center.name }}</b></div>
+        </div>
+        <p class="fold-desc">{{ landDesc(info.landType) }}</p>
+      </div>
+    </section>
+  </div>
+  </Teleport>
+</template>
+
+<style scoped>
+/* 桌面：右侧悬浮详情面板（不挡底部操作条与地图中心） */
+.fold-zone {
+  position: fixed;
+  right: calc(var(--safe-right) + 16px);
+  top: calc(var(--safe-top) + 92px);
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 330px;
+  /* 给底部操作条动态让位：--action-h 由 ActionBar 的 ResizeObserver 写入 */
+  max-height: max(120px, calc(100dvh - var(--safe-top) - 92px - var(--action-h, 90px) - 34px));
+  overflow-y: auto;
+  padding: 9px 9px 10px;
+  font-family: var(--font-game);
+}
+.fold {
+  border: 1.5px solid rgba(182, 120, 64, 0.45);
+  border-radius: 12px;
+  background: rgba(255, 252, 243, 0.82);
+}
+.fold.open {
+  background: #fffcf3;
+}
+.fold-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.fold-head:active {
+  transform: translateY(1px);
+}
+.fold-ico {
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: var(--brown-700);
+}
+.fold-t {
+  flex: none;
+  font-size: 11.5px;
+  font-weight: 900;
+  color: var(--brown-800);
+}
+.fold-s {
+  flex: 1;
+  min-width: 0;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--ink-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fold-arrow {
+  flex: none;
+  width: 16px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--brown-600);
+  transition: transform 0.15s ease;
+}
+.fold-arrow.closed {
+  transform: rotate(-90deg);
+}
+.sow-box {
+  margin: 0 0 10px;
+  padding: 9px 10px;
+  border-radius: 13px;
+  border: 1.5px solid rgba(182, 120, 64, 0.45);
+  background: linear-gradient(180deg, #fffdf4 0%, #fdf6e2 100%);
+}
+.sow-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 7px;
+}
+.sow-title {
+  font-size: 12px;
+  font-weight: 900;
+  color: var(--brown-800);
+}
+.sow-label {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #e7f5d6;
+  color: #2f6f1c;
+  font-size: 10.5px;
+  font-weight: 800;
+}
+.sow-risk {
+  margin-left: auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #eaf5e3;
+  color: #356d22;
+  font-size: 10.5px;
+  font-weight: 800;
+}
+.sow-risk.high {
+  background: #ffe9c8;
+  color: #a3560c;
+}
+.sow-pips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+  margin-bottom: 7px;
+}
+.sow-pip {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  background: #ece0cb;
+  box-shadow: inset 0 0 0 1px rgba(122, 74, 34, 0.18);
+}
+.sow-pip.filled {
+  box-shadow:
+    inset 0 0 0 1.5px rgba(255, 255, 255, 0.65),
+    0 1px 0 rgba(90, 50, 10, 0.25);
+}
+.sow-count {
+  margin-left: 5px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #8a6a48;
+}
+.sow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.sow-btn {
+  padding: 5px 9px;
+  border-radius: 10px;
+  border: 1.5px solid #c99a5e;
+  background: linear-gradient(180deg, #fffdf7, #ffeecb);
+  color: var(--brown-800);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 900;
+  cursor: pointer;
+}
+.sow-btn:active {
+  transform: translateY(1px);
+}
+.sow-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.sow-btn--thin {
+  border-color: #c8a78a;
+  background: #fffaf2;
+}
+.sow-hint {
+  flex: 1 1 100%;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #8a6a48;
+}
+.retention-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin-top: 7px;
+  padding: 5px 7px;
+  border-radius: 10px;
+  background: rgba(255, 252, 244, 0.85);
+  border: 1.5px dashed rgba(182, 120, 64, 0.35);
+}
+.retention-label {
+  font-size: 10.5px;
+  font-weight: 900;
+  color: var(--brown-700);
+  white-space: nowrap;
+}
+.retention-range {
+  flex: 1 1 90px;
+  min-width: 70px;
+  accent-color: #b67a40;
+  cursor: pointer;
+}
+.retention-val {
+  min-width: 34px;
+  text-align: right;
+  font-size: 11px;
+  font-weight: 900;
+  color: var(--brown-800);
+}
+.retention-note {
+  flex: 1 1 100%;
+  font-size: 9.5px;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+.autosow-toggle {
+  flex: 1 1 100%;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--brown-700);
+  cursor: pointer;
+}
+.autosow-toggle input {
+  width: 14px;
+  height: 14px;
+  accent-color: #8fb85c;
+  cursor: pointer;
+}
+.cell-plants {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.cell-plant {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  min-height: 30px;
+  padding: 3px 6px;
+  border-radius: 9px;
+  border: 1.5px solid rgba(182, 120, 64, 0.35);
+  background: rgba(255, 255, 255, 0.72);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  color: var(--brown-800);
+}
+.cell-plant:active {
+  transform: translateY(1px);
+}
+.cp-id {
+  flex: none;
+  font-size: 10px;
+  font-weight: 900;
+  color: var(--brown-700);
+}
+.cp-name {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 900;
+}
+.cp-meta {
+  flex: 1;
+  min-width: 0;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cp-arrow {
+  flex: none;
+  font-size: 13px;
+  font-weight: 900;
+  color: var(--brown-600);
+}
+.fold-body {
+  padding: 2px 8px 8px;
+}
+.kvs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+  gap: 4px 6px;
+}
+.kvs--tight {
+  grid-template-columns: repeat(auto-fill, minmax(94px, 1fr));
+}
+.kvs > div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  padding: 3px 6px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.62);
+  border: 1.5px solid rgba(182, 120, 64, 0.24);
+}
+.kvs em {
+  font-style: normal;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--ink-faint);
+  line-height: 1.35;
+}
+.kvs b {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--brown-800);
+  line-height: 1.35;
+  word-break: break-word;
+}
+.kvs b .swatch {
+  display: inline-block;
+  margin-right: 4px;
+  vertical-align: -1px;
+}
+.fold-desc,
+.fold-note {
+  margin: 6px 0 0;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+.fold-sub {
+  margin-top: 7px;
+}
+.fold-sub h5 {
+  margin: 0 0 4px;
+  font-size: 10px;
+  font-weight: 900;
+  color: var(--brown-700);
+  letter-spacing: 0.02em;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1.5px solid #d3b185;
+  background: #fff6e0;
+  font-size: 10px;
+  font-weight: 800;
+  color: #6b451f;
+  line-height: 1.55;
+  white-space: nowrap;
+}
+.chip-color .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1px solid rgba(80, 50, 20, 0.35);
+}
+.purity {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1.5px solid;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.55;
+  white-space: nowrap;
+}
+.purity.is-pure {
+  background: #e3f9d2;
+  border-color: #6aae3c;
+  color: #2f6d19;
+}
+.purity.is-near {
+  background: #fff3c4;
+  border-color: #d9a11a;
+  color: #7a5200;
+}
+.purity.is-mix {
+  background: #ffe1d6;
+  border-color: #e08a6c;
+  color: #8c2e14;
+}
+.swatch {
+  width: 11px;
+  height: 11px;
+  border-radius: 4px;
+  border: 1.5px solid rgba(70, 40, 10, 0.35);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+.plot-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.plot-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 8px;
+  border: 1.5px dashed #c9a87c;
+  background: #fff7e8;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--ink-soft);
+  line-height: 1.55;
+}
+.plot-tag.sown {
+  border-style: solid;
+  border-color: #6aae3c;
+  background: #ecf9d8;
+  color: #2f6d19;
+}
+.plot-tag b {
+  font-weight: 900;
+  color: var(--brown-800);
+}
+@media (max-width: 860px), (max-height: 500px) {
+  /* 手机/矮屏：回到操作条内部（底部抽屉），折叠成一排标题行 */
+  .fold-zone {
+    position: static;
+    width: 100%;
+    max-height: 36dvh;
+    margin-top: 1px;
+    padding: 4px 0 0;
+    border: 0;
+    border-top: 1.5px dashed rgba(182, 120, 64, 0.4);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .fold-head {
+    min-height: 34px;
+  }
+}
+/* 手机横屏极矮：操作条保持单行，详情不展开（避免遮挡浮岛） */
+@media (max-height: 520px) and (min-width: 640px) {
+  .fold-zone {
+    display: none;
+  }
+}
+.plot-tag.bad {
+  background: #ffe1d6;
+  border-color: #e08a6c;
+  color: #8c2e14;
+}
+.lab-enter-btn {
+  margin-top: 8px;
+  width: 100%;
+  justify-content: center;
+}
+</style>
